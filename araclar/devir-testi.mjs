@@ -523,6 +523,24 @@ t('hatalı wrap_up sonucu turu kapatmaz', !tb([A([{ type: 'tool_use', id: 'w9', 
   bibYaz(tees.slice(0, 3));
   const ucTees = puanOku(), ucKalem = ucTees?.maddeler[0]?.kalemler[0];
   t('kitaplık: üç geçerli TEES kaydı → 5 puan', ucTees?.toplam === 5 && ucKalem?.puan === 5 && ucKalem.anahtarlar.length === 3);
+  // Ortak grupta doğrulanmamış üye: eşik yalnız doğrulanmış üyelerle denetlenir (ilk üye olmasa da)
+  const teesYaz = (dogrulanmayan, ek = {}) => fs.writeFileSync(ESL, JSON.stringify({ raflar: [{ id: 'kitaplar' }], ortakUak: { tees: { ...ortakUak.tees, ...ek } },
+    yayinlar: Object.fromEntries(tees.map(ad => [ad, { ...yayinlar[ad], ...(dogrulanmayan.includes(ad) ? { dogrulanmadi: true } : {}) }])) }));
+  teesYaz(['t2']);
+  const ucBir = puanOku(), ucBirKalem = ucBir?.maddeler[0]?.kalemler[0];
+  t('kitaplık: üç TEES kaydından biri (ilki değil) doğrulanmamış → grup bekliyor', ucBir?.toplam === 0 && ucBirKalem?.puan === 0 &&
+    ucBirKalem.bekleyen === 5 && ucBir.bekleyenPuan === 5 && ucBirKalem.dogrulanmayan.join() === 't2' && ucBirKalem.not.includes('doğrulanmış'));
+  bibYaz(tees.slice(0, 4));
+  const dortBir = puanOku(), dortBirKalem = dortBir?.maddeler[0]?.kalemler[0];
+  t('kitaplık: dört TEES kaydından biri doğrulanmamış → üç doğrulanmış eşiği karşılar, 5 puan', dortBir?.toplam === 5 && dortBirKalem?.puan === 5 &&
+    !dortBirKalem.bekleyen && dortBirKalem.uyari?.includes('eşiğe sayılmadı'));
+  teesYaz(['t1']); bibYaz(tees.slice(0, 2));
+  const ikiBir = puanOku(), ikiBirKalem = ikiBir?.maddeler[0]?.kalemler[0];
+  t('kitaplık: ilk üyesi doğrulanmamış grup eşik altında → bekleyen sıfırlanır', ikiBir?.toplam === 0 && ikiBirKalem?.puan === 0 &&
+    ikiBirKalem.bekleyen === undefined && ikiBir.bekleyenPuan === 0 && ikiBirKalem.not.includes('En az 3 geçerli kayıt'));
+  teesYaz([], { temkinli: 'Tezle örtüşebilir.' }); bibYaz(tees.slice(0, 3));
+  const temkin = puanOku()?.maddeler[0]?.kalemler[0];
+  t('kitaplık: temkinli ortak grup nedeniyle işaretlenir', temkin?.temkinli === 'Tezle örtüşebilir.' && temkin.bekleyen === 5 && temkin.puan === 0);
 
   const bildiri = { raf: 'bildiriler', toplanti: 'sempozyum', uak: { madde: '8-b', puan: 3 } };
   fs.writeFileSync(ESL, JSON.stringify({ raflar: [{ id: 'bildiriler' }], yayinlar: { b1: bildiri, b2: bildiri } }));
@@ -550,7 +568,7 @@ t('hatalı wrap_up sonucu turu kapatmaz', !tb([A([{ type: 'tool_use', id: 'w9', 
 // Bilgisayar kipi testleri, sunucunun gerçek istek işleyicisini geçici kopyada çalıştırır.
 const yeniNot = 'Bilgisayar kipi deneme notu';
 const oda = { id: 'deneme', ad: 'Deneme', kat: '03', klasorler: [], oturumlar: [], durumDosyasi: 'durum/deneme.md' };
-function panodaNot(kip, makine, { nabizYasi = kip === 'tek' && !makine ? null : 0, platform = 'darwin', agacDenemesi = false, nabziEskit = false } = {}) {
+function panodaNot(kip, makine, { nabizYasi = kip === 'tek' && !makine ? null : 0, platform = 'darwin', agacDenemesi = false, nabziEskit = false, acilisBekle = 0, kendiNabizYasi = null } = {}) {
   const kok = fs.mkdtempSync(path.join(GECICI, `${kip}-`));
   const ev = path.join(kok, 'ev'), paylasim = path.join(kok, 'paylasim');
   const yerelMakine = makine ?? (platform === 'darwin' ? 'mac' : 'windows');
@@ -561,7 +579,9 @@ function panodaNot(kip, makine, { nabizYasi = kip === 'tek' && !makine ? null : 
   }
   fs.writeFileSync(path.join(kok, 'kisi.json'), JSON.stringify({ bilgisayarlar: kip }));
   fs.writeFileSync(path.join(kok, 'odalar.json'), JSON.stringify({ katlar: {}, odalar: [oda] }));
-  const karsiDosya = path.join(paylasim, `${karsi}.json`);
+  const karsiDosya = path.join(paylasim, `${karsi}.json`), kendiDosya = path.join(paylasim, `${yerelMakine}.json`);
+  const kendiOnceki = kendiNabizYasi === null ? null : new Date(Date.now() - kendiNabizYasi * 60_000).toISOString();
+  if (kendiOnceki) fs.writeFileSync(kendiDosya, JSON.stringify({ makine: yerelMakine, guncellendi: kendiOnceki, odalar: [] }));
   if (nabizYasi !== null) fs.writeFileSync(karsiDosya, JSON.stringify({
     guncellendi: new Date(Date.now() - nabizYasi * 60_000).toISOString(), odalar: [{ id: oda.id, son: Date.now() }],
   }));
@@ -609,7 +629,7 @@ function panodaNot(kip, makine, { nabizYasi = kip === 'tek' && !makine ? null : 
     const gelen = gelenVardi ? fs.readFileSync(gelenYolu, 'utf8') : '';
     let geriKod, aktarilan;
     if (${nabziEskit}) {
-      fs.writeFileSync(${JSON.stringify(karsiDosya)}, JSON.stringify({ guncellendi: new Date(Date.now() - 31 * 60_000).toISOString(), odalar: [] }));
+      fs.writeFileSync(${JSON.stringify(karsiDosya)}, JSON.stringify({ guncellendi: new Date(Date.now() - 61 * 60_000).toISOString(), odalar: [] }));
       const d = await import(${JSON.stringify(pathToFileURL(path.join(kok, 'devir.mjs')).href)});
       for (let i = 0; i < 3; i++) d.devirTuru({ odalar: [] });
       aktarilan = fs.existsSync(gelenYolu) ? fs.readFileSync(gelenYolu, 'utf8') : '';
@@ -620,11 +640,12 @@ function panodaNot(kip, makine, { nabizYasi = kip === 'tek' && !makine ? null : 
     console.log(JSON.stringify({ kod, cevap, evreKod, gelen, gelenVardi, geriKod, geriAlindi, asildi, aktarilan, devir: JSON.parse(veri).devir, yerel: m.YEREL }));`;
   const sonuc = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', betik], { encoding: 'utf8', timeout: 15_000,
     env: { ...process.env, OFIS_KISI: undefined, OFIS_MAKINE: makine, OFIS_YEREL: undefined, OFIS_PAYLASIM: paylasim,
-      OFIS_NOT_BEKLE_MS: '0', OFIS_PORT: '3737', HOME: ev, USERPROFILE: ev } }).trim().split('\n').at(-1));
+      OFIS_NOT_BEKLE_MS: '0', OFIS_ACILIS_BEKLE_MS: String(acilisBekle), OFIS_PORT: '3737', HOME: ev, USERPROFILE: ev } }).trim().split('\n').at(-1));
   const devirKlasoru = path.join(paylasim, 'devir', yerelMakine);
   const dosyalar = fs.existsSync(devirKlasoru) ? fs.readdirSync(devirKlasoru) : [];
   const notlar = dosyalar.map(f => JSON.parse(fs.readFileSync(path.join(devirKlasoru, f), 'utf8')));
-  return { ...sonuc, notlar, ozetYazildi: fs.existsSync(path.join(paylasim, `${yerelMakine}.json`)),
+  return { ...sonuc, notlar, ozetYazildi: fs.existsSync(kendiDosya), kendiOnceki,
+    kendiNabiz: fs.existsSync(kendiDosya) ? JSON.parse(fs.readFileSync(kendiDosya, 'utf8')).guncellendi : null,
     kayitliEvre: fs.existsSync(agac) ? JSON.parse(fs.readFileSync(agac, 'utf8'))[oda.id]?.evre : null,
     macYolu: sonuc.yerel === path.join(ev, 'Library', 'Application Support', 'Ofis') };
 }
@@ -900,16 +921,17 @@ function panodaNot(kip, makine, { nabizYasi = kip === 'tek' && !makine ? null : 
 
 // --- Tek kipte karşı bilgisayarın nabzı ve devir önizlemesi ---
 {
-  const uyari = 'Öbür bilgisayar da açık; tek bilgisayar kipi bu sırada devre dışı';
-  for (const platform of ['darwin', 'win32']) {
-    const makineAdi = platform === 'darwin' ? 'Mac' : 'Windows';
-    const taze = panodaNot('tek', undefined, { nabizYasi: 1, platform, agacDenemesi: true });
-    t(`tek kip (${makineAdi}): taze nabızda gelen/ yazılmaz, devir notu oluşur`, taze.kod === 200 && !taze.gelenVardi &&
-      taze.notlar[0]?.ozet === yeniNot && taze.ozetYazildi && taze.devir?.uyari === uyari && taze.geriKod === 200);
-    t(`tek kip (${makineAdi}): taze nabızda evre ve aşıldı kaydı yazılmaz`, taze.evreKod === 409 && taze.asildi === false);
-  }
-  const eski = panodaNot('tek', undefined, { nabizYasi: 31, agacDenemesi: true });
-  t('tek kip: eski nabızda gelen/ ve aşıldı kaydı yazılır', eski.kod === 200 && eski.gelen.includes(yeniNot) &&
+  // İki bilgisayar da tek kipte ve açık: askıda iki bilgisayar düzenine dönülür (Windows ana kalır, Mac yazmaz).
+  const macTaze = panodaNot('tek', undefined, { nabizYasi: 1, platform: 'darwin', agacDenemesi: true });
+  t('tek kip (Mac): taze Windows nabzında gelen/ yazılmaz, devir notu oluşur', macTaze.kod === 200 && !macTaze.gelenVardi &&
+    macTaze.notlar[0]?.ozet === yeniNot && macTaze.ozetYazildi && macTaze.devir?.uyari?.startsWith('Windows da açık') && macTaze.geriKod === 200);
+  t('tek kip (Mac): taze nabızda evre ve aşıldı kaydı yazılmaz', macTaze.evreKod === 409 && macTaze.asildi === false);
+  const winTaze = panodaNot('tek', undefined, { nabizYasi: 1, platform: 'win32', agacDenemesi: true });
+  t('tek kip (Windows): taze Mac nabzında askı karşılıklı değil, Windows ana kalır ve gelen/ yazar', winTaze.kod === 200 &&
+    winTaze.gelen.includes(yeniNot) && !winTaze.notlar.length && winTaze.devir?.uyari?.startsWith('Mac de açık') && winTaze.geriKod === 200 && winTaze.geriAlindi);
+  t('tek kip (Windows): taze Mac nabzında evre ve aşıldı kaydı yazılır', winTaze.evreKod === 200 && winTaze.asildi === true);
+  const eski = panodaNot('tek', undefined, { nabizYasi: 61, agacDenemesi: true });
+  t('tek kip: 60 dk\'dan eski nabızda gelen/ ve aşıldı kaydı yazılır', eski.kod === 200 && eski.gelen.includes(yeniNot) &&
     !eski.notlar.length && !eski.devir?.uyari && eski.evreKod === 200 && eski.asildi === true);
   const gecis = panodaNot('tek', undefined, { nabizYasi: 1, nabziEskit: true });
   t('tek kip: nabız eskidiğinde bekleyen devir notu bir kez aktarılır', !gecis.gelen &&
@@ -918,6 +940,80 @@ function panodaNot(kip, makine, { nabizYasi = kip === 'tek' && !makine ? null : 
   t('devir önizlemesi: Markdown temizlendikten sonra kısaltılır', onizleme('**kalın metin uzun**', 10) === 'kalın met…');
   t('devir önizlemesi: başlık, liste, eğik, kod ve bağlantı düz metin olur',
     onizleme('## Başlık ##\n- **Kalın ve *eğik***\n1. `a_b` [Bağlantı](https://ornek.test/(yol))', 120) === 'Başlık Kalın ve eğik a_b Bağlantı');
+  t('devir önizlemesi: alıntı, çizili, çok satırlı kod/kalın/eğik ve başvuru bağlantısı düz metin olur',
+    onizleme('> alıntı satırı\n> ikinci\n\n~~eski~~ yeni `çok\nsatırlı` **kalın\nsürer** ve *eğik\nde* [Metin][r1] ile [Boş][]\n\n[r1]: https://ornek.test/x "Başlık"', 200)
+      === 'alıntı satırı ikinci eski yeni çok satırlı kalın sürer ve eğik de Metin ile Boş');
+  t('devir önizlemesi: işaretler boş satırı aşmaz; temizlik kısaltmadan önce', onizleme('**a\n\nb** `x\n\ny`', 200) === '**a b** `x y`' &&
+    onizleme('~~çok uzun çizili~~', 8) === 'çok uzu…' && onizleme('> [uzun bağlantı metni][r]\n\n[r]: https://ornek.test/', 10) === 'uzun bağl…');
+
+  // Nabız tazelik eşiği yazma aralığının (30 dk) iki katı: 45 dk'lık nabız hâlâ taze
+  const orta = panodaNot('tek', undefined, { nabizYasi: 45 });
+  t('tek kip: 45 dk\'lık Windows nabzı taze sayılır (eşik 60 dk), Mac gelen/ yazmaz', !orta.gelenVardi && orta.notlar[0]?.ozet === yeniNot);
+  // Açılış beklemesi: ilk nabız hemen yazılır, bekleme bitene dek ortak dosyalara yazılmaz
+  for (const platform of ['darwin', 'win32']) {
+    const acilis = panodaNot('tek', undefined, { platform, acilisBekle: 10 * 60_000, kendiNabizYasi: 3 });
+    t(`tek kip açılışı (${platform === 'darwin' ? 'Mac' : 'Windows'}): ilk nabız hemen yazılır, beklemede gelen/ ve evre yazılmaz`,
+      Date.parse(acilis.kendiNabiz) > Date.parse(acilis.kendiOnceki) && !acilis.gelenVardi && acilis.notlar[0]?.ozet === yeniNot &&
+      acilis.evreKod === 409 && acilis.devir?.uyari?.startsWith('Ofis yeni açıldı'));
+  }
+  const ikiAcilis = panodaNot('iki', 'windows', { acilisBekle: 10 * 60_000, kendiNabizYasi: 3 });
+  t('iki bilgisayar kipi (Windows): açılış beklemesi yok, nabız eski düzende', ikiAcilis.kod === 200 && ikiAcilis.cevap.dosya === 'gelen/deneme.md' && ikiAcilis.evreKod === 200 && ikiAcilis.kendiNabiz === ikiAcilis.kendiOnceki);
+}
+
+// Tek kipte bir rolü (gerçek platform yollarıyla) ayrı süreçte çalıştırır: kisi.json → bilgisayarlar: "tek"
+function tekRol(platform, kod, hazirla = () => {}) {
+  const kok = fs.mkdtempSync(path.join(GECICI, 'tekrol-'));
+  for (const f of ['makine.mjs', 'kisi.mjs', 'devir.mjs', 'topla.mjs', 'bellek.mjs']) fs.copyFileSync(path.join(KAYNAK, f), path.join(kok, f));
+  fs.writeFileSync(path.join(kok, 'kisi.json'), JSON.stringify({ bilgisayarlar: 'tek' }));
+  fs.writeFileSync(path.join(kok, 'odalar.json'), JSON.stringify({ katlar: {}, odalar: [oda] }));
+  fs.mkdirSync(path.join(kok, 'paylasim'), { recursive: true });
+  hazirla(kok);
+  const yukle = ad => `await import(${JSON.stringify(pathToFileURL(path.join(kok, ad)).href)})`;
+  const betik = `Object.defineProperty(process, 'platform', { value: ${JSON.stringify(platform)} });
+    import fs from 'node:fs'; import path from 'node:path';
+    const m = ${yukle('makine.mjs')}, d = ${yukle('devir.mjs')}, tp = ${yukle('topla.mjs')};
+    const KOK = ${JSON.stringify(kok)};
+    ${kod}`;
+  const cikti = execFileSync(process.execPath, ['--input-type=module', '-e', betik], { encoding: 'utf8', timeout: 15_000,
+    env: { ...process.env, OFIS_KISI: undefined, OFIS_MAKINE: undefined, OFIS_YEREL: undefined, OFIS_PAYLASIM: undefined, HOME: path.join(kok, 'ev'), USERPROFILE: path.join(kok, 'ev') } });
+  return { kok, sonuc: JSON.parse(cikti.trim().split('\n').at(-1)) };
+}
+
+// Aşıldı işareti yazılamazken bellekte bekler: A→B→A dönüşünde eski elle seçim geri gelmez; izin gelince yazılır
+{
+  const { sonuc } = tekRol('darwin', `
+    const nabiz = dk => fs.writeFileSync(path.join(KOK, 'paylasim', 'windows.json'), JSON.stringify({ guncellendi: new Date(Date.now() - dk * 60_000).toISOString(), odalar: [] }));
+    const durum = e => fs.writeFileSync(path.join(KOK, 'durum', 'deneme.md'), 'evre: ' + e + '\\n');
+    const agacYolu = path.join(KOK, 'veri', 'agac.json');
+    const evre = () => tp.topla().odalar.find(o => o.id === 'deneme')?.evre;
+    const kayit = () => JSON.parse(fs.readFileSync(agacYolu, 'utf8')).deneme;
+    nabiz(1);
+    durum('meyve'); const b = evre();
+    durum('cicek'); const a = evre();
+    const yazilmadi = kayit().asildi === false;
+    nabiz(61); const izinli = evre();
+    console.log(JSON.stringify({ b, a, yazilmadi, izinli, asildi: kayit().asildi }));`, kok => {
+    fs.mkdirSync(path.join(kok, 'veri')); fs.mkdirSync(path.join(kok, 'durum'));
+    fs.writeFileSync(path.join(kok, 'veri', 'agac.json'), JSON.stringify({ deneme: { evre: 'filiz', kim: 'kullanici', durumEvre: 'cicek', asildi: false, guncellendi: '2026-01-01T00:00:00.000Z' } }));
+  });
+  t('aşıldı işareti: izin yokken bellekte bekler, A→B→A dönüşünde elle seçim geri gelmez', sonuc.b === 'meyve' && sonuc.a === 'cicek' && sonuc.yazilmadi);
+  t('aşıldı işareti: ortak yazma izni gelince diske yazılır', sonuc.izinli === 'cicek' && sonuc.asildi === true);
+}
+
+// Tek kipte budama: kendi notları iki "islenen" dosyasına göre budanır (paylasim/devir sınırsız büyümesin)
+{
+  const eski = new Date(Date.now() - 40 * 864e5).toISOString();
+  const notlar = ['a', 'b', 'c', 'd'].map((h, i) => ({ id: `mac:local_00000000-0000-0000-0000-000000000000:${h.repeat(8)}-0000-4000-8000-00000000000${i}`,
+    dosya: `00000${i + 1}-00000000-${h.repeat(8)}.json` }));
+  const { kok, sonuc } = tekRol('darwin', `d.devirTuru({ odalar: [] }); console.log(JSON.stringify(fs.readdirSync(path.join(KOK, 'paylasim', 'devir', 'mac')).sort()));`, kok => {
+    const klasor = path.join(kok, 'paylasim', 'devir', 'mac'); fs.mkdirSync(klasor, { recursive: true });
+    notlar.forEach((n, i) => fs.writeFileSync(path.join(klasor, n.dosya), JSON.stringify({ id: n.id, tur: 'not', tekKip: true, oda: oda.id, makine: 'mac', yazildi: i === 3 ? new Date().toISOString() : eski })));
+    fs.mkdirSync(path.join(kok, 'paylasim', 'islenen'));
+    // a: Windows işledi, b: Mac'in kendisi işledi, c: henüz yöneticide, d: işlendi ama yeni
+    fs.writeFileSync(path.join(kok, 'paylasim', 'islenen', 'windows.json'), JSON.stringify({ devirler: { [notlar[0].id]: 'islendi', [notlar[3].id]: 'islendi' } }));
+    fs.writeFileSync(path.join(kok, 'paylasim', 'islenen', 'mac.json'), JSON.stringify({ devirler: { [notlar[1].id]: 'iptal', [notlar[2].id]: 'aktarildi' } }));
+  });
+  t('tek kip budama: iki islenen dosyasına göre sonuçlanmış eski notlar silinir, öbürleri kalır', sonuc.join() === [notlar[2].dosya, notlar[3].dosya].join());
 }
 
 console.log(`\n${gecti} geçti, ${kaldi} kaldı`);

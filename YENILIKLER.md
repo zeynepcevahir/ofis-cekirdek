@@ -2,6 +2,20 @@
 
 Her sürümde ne değişti, kendi Ofis'inize uygularken nelere dikkat etmeniz gerekir? En yeni sürüm en üstte.
 
+## 0.2.1 · 2026-11-29 · Daha güvenli tek kip, not önizlemeleri, erişilebilirlik
+
+- **Tek kipte daha güvenli geçiş:**
+  - Öbür bilgisayarın "çalışıyor" sayılma eşiği 60 dakikaya çıktı.
+  - Sunucu açılışta 3 dakika bekler. Öbür bilgisayarın izi bu sürede görünürse ortak dosyalara yazmaz.
+  - Kip askıdayken Windows ana bilgisayar olarak kalır.
+  - Tek kipte sonuçlanmış eski notlar budanır.
+  - Bir not geri alınırken, dosya bu sırada değiştiyse işlem durur.
+- **Not önizlemeleri:** Panodaki not önizlemelerinden Markdown işaretleri temizlenir. Uzun satırlar bir düğmeyle açılır.
+- **Erişilebilirlik:** Durum iletileri kalıcı bir `role=status` alanında okunur.
+- **Kitaplık:** Bekleyen, doğrulanmamış ve temkinli sayılan kalemler puanda ayrı gösterilir. Toplam olduğundan yüksek görünmez.
+
+**Kendi Ofis'inize uygularken:** Ayar değişikliği gerekmez. Değişen dosyalar: `makine.mjs`, `devir.mjs`, `topla.mjs`, `sunucu.mjs`, `kitaplik.mjs`, `arayuz/`.
+
 ## 0.2.0 · 2026-11-29 · Tek bilgisayar kipi, kolay kurulum, sıkı tarama
 
 - **Tek bilgisayar kipi:** `kisi.json` → `"bilgisayarlar": "tek"`. Yalnız Mac ya da yalnız Windows kullananlar için: bu bilgisayar ana bilgisayar olur, notlar doğrudan `gelen/`'e yazılır. Öbür bilgisayar son 30 dakikada çalışmışsa kip askıya alınır, ortak dosyalara yazma durur ve panoda uyarı çıkar. Varsayılan `"iki"` (Windows ana, Mac acil durum); eski kurulumlar değişmez.

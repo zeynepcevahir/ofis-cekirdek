@@ -334,11 +334,14 @@ export const AGAC = path.join(KOK, 'veri', 'agac.json');
 export const durumEvresi = goreliYol => { try { return goreliYol ? evreAdi(durumOku(goreliYol)?.alanlar?.evre) : null; } catch { return null; } };
 function agacOku() { try { return JSON.parse(fs.readFileSync(AGAC, 'utf8')); } catch { return {}; } }
 let agacKirli = false;
+// Yazılamayan "aşıldı" işaretleri bellekte bekler: odaId → işaretlenen kaydın "guncellendi" damgası.
+// Ortak yazma izni yokken (Mac, tek kip askıda, açılış beklemesi) işaret kaybolursa evre A→B→A dönünce eski elle seçim
+// geri gelirdi. Her turda yeniden uygulanır; kayıt bu arada değiştiyse (yeni seçim ya da öbür bilgisayar işaretledi) düşer.
+const bekleyenAsildi = new Map();
 function agacYazGerekirse(agac) {
   if (!agacKirli) return;
-  agacKirli = false;
-  if (!ortakYazabilir()) return; // veri/agac.json'u ortak dosyalara yazabilen ana bilgisayar yazar
-  try { atomikYaz(AGAC, JSON.stringify(agac, null, 2)); } catch {}
+  if (!ortakYazabilir()) return; // veri/agac.json'u ortak dosyalara yazabilen ana bilgisayar yazar; işaretler izin gelince yazılır
+  try { atomikYaz(AGAC, JSON.stringify(agac, null, 2)); agacKirli = false; bekleyenAsildi.clear(); } catch {} // yazılamadıysa sonraki turda yeniden
 }
 // Proje ağacı: bir kitabın / makalenin kendi başlıkları. Odanın yöneticisi yazar, Ofis yalnız okur:
 //   agac/<durum dosyasıyla aynı ad>.md   (ör. agac/03 Tez.md)
@@ -429,9 +432,17 @@ function evreBul(oda, agac, sonEtkinlik, acikSayisi, simdi) {
   // İkisi de varsa: kayıt, yazıldığı anda durum dosyasında gördüğü evreyi (durumEvre) saklar. Yönetici "evre:" satırını
   // o zamandan beri DEĞİŞTİRMEDİYSE kayıt kazanır (dosyanın başka satırlarının düzenlenmesi seçimi geri almaz).
   // durumEvre'si olmayan eski kayıtlarda daha yeni olan kazanır (dosyanın değişme zamanı ile kaydın zamanı).
-  // Yönetici satırı bir kez değiştirdiyse kayıt "aşıldı" olarak işaretlenir (diske yazılır): sonradan eski değere
-  // dönse bile (A→B→A) yöneticinin son yazdığı geçerli kalır.
-  if (kayitEvre && kayit.durumEvre !== undefined && !kayit.asildi && durumda !== evreAdi(kayit.durumEvre)) { kayit.asildi = true; agacKirli = true; }
+  // Yönetici satırı bir kez değiştirdiyse kayıt "aşıldı" olarak işaretlenir (diske yazılır; yazma izni yoksa bellekte
+  // bekler): sonradan eski değere dönse bile (A→B→A) yöneticinin son yazdığı geçerli kalır.
+  // Daha önce görülüp diske yazılamamış işaret, kayıt hâlâ aynıysa yeniden uygulanır.
+  const bekleyen = bekleyenAsildi.get(oda.id);
+  if (bekleyen !== undefined) {
+    if (kayit && !kayit.asildi && (kayit.guncellendi ?? null) === bekleyen) { kayit.asildi = true; agacKirli = true; }
+    else bekleyenAsildi.delete(oda.id);
+  }
+  if (kayitEvre && kayit.durumEvre !== undefined && !kayit.asildi && durumda !== evreAdi(kayit.durumEvre)) {
+    kayit.asildi = true; agacKirli = true; bekleyenAsildi.set(oda.id, kayit.guncellendi ?? null);
+  }
   if (durumda && kayitEvre) {
     const kayitYeni = kayit.durumEvre !== undefined ? !kayit.asildi && evreAdi(kayit.durumEvre) === durumda : Date.parse(kayit.guncellendi ?? 0) > (oda.durum?.guncellendi ?? 0);
     if (kayitYeni) durumda = null;

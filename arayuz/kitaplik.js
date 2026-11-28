@@ -98,8 +98,19 @@
       y.editorler?.length ? satir(y.tur === 'Neşir' ? (y.rol ?? 'Neşreden') : (y.editorler.length > 1 ? 'Editörler' : 'Editör'), kacis(y.editorler.join(', '))) : '',
     ].join('');
     const u = y.uak;
+    // Toplamdaki kalem (ortak grupta bütün üyeler aynı kalemdedir): bekleyen, temkinli ya da doğrulanmamış ise nedeniyle
+    const k = uakKalemi(y.anahtar);
+    const puanMetni = !u?.puan ? '' : k?.bekleyen ? ` · <b>${k.bekleyen} puan bekliyor</b> (toplama katılmadı)`
+      : k && k.puan !== u.puan ? ` · ${u.puan} puan karşılığı, <b>${k.puan} puan sayıldı</b>` : ` · <b>${u.puan} puan</b>`;
+    const durumlar = [
+      y.dogrulanmadi && 'Bu kaydın kanıtı henüz doğrulanmadı.',
+      k?.anahtarlar?.length > 1 && `Ortak kalem: ${k.anahtarlar.length} kayıt${k.dogrulanmayan?.length ? `, ${k.dogrulanmayan.length} doğrulanmamış` : ''}.`,
+      k?.temkinli && !String(k.not ?? '').includes(k.temkinli) && `Temkinli: ${k.temkinli}`,
+      k?.not, k?.uyari,
+    ].filter(Boolean);
     const uakHtml = u ? `<div class="uak"><b>${kacis(veri?.puanlama?.baslik || 'Puan karşılığı')}</b>${veri?.puanlama?.aciklama ? ` <span class="soluk">(${kacis(veri.puanlama.aciklama)})</span>` : ''}<br>
-      ${u.madde ? `Madde <b>${kacis(u.madde)}</b> · ` : ''}${kacis(u.ad)}${u.puan ? ` · <b>${u.puan} puan</b>` : ''}
+      ${u.madde ? `Madde <b>${kacis(u.madde)}</b> · ` : ''}${kacis(u.ad)}${puanMetni}
+      ${durumlar.map(d => `<br><span class="uak-durum">${kacis(d)}</span>`).join('')}
       ${u.not ? `<br><span class="soluk">${kacis(u.not)}</span>` : ''}</div>` : '';
     const bag = y.bag && /^https?:\/\//i.test(y.bag) ? `<a href="${kacis(y.bag)}" target="_blank" rel="noopener noreferrer">${y.doi ? `doi: ${kacis(y.doi)}` : 'Yayına git'} ↗</a>` : '';
     return `<div class="kitap-ayrinti" id="kitap-ayrinti" role="region" aria-label="${kacis(y.kisaAd)} · ayrıntı">
@@ -115,6 +126,11 @@
     </div>`;
   }
 
+  function uakKalemi(anahtar) {
+    for (const m of veri?.uakToplam?.maddeler ?? []) for (const k of m.kalemler ?? []) if (k.anahtarlar?.includes(anahtar)) return k;
+    return null;
+  }
+
   function puanOzeti() {
     const u = veri.uakToplam;
     if (!u) return '';
@@ -127,7 +143,7 @@
       const donemAdi = d => d === 'once' ? ' · Dr. öncesi' : d === 'sonra' ? ' · Dr. sonrası' : d === 'karisik' ? ' · dönem karışık' : '';
       const kalemler = m.kalemler.map(k => `<li>${kacis(`${k.kisaAd}${k.madde ? ` · ${k.madde}` : ''} · ${k.puan} puan${donemAdi(k.donem)}`)}
         ${k.kosul ? `<span class="soluk">${kacis(`(${k.kosul})`)}</span>` : ''}
-        ${k.not ? `<span class="soluk">${kacis(k.not)}</span>` : ''}</li>`).join('');
+        ${k.not ? `<span class="soluk">${kacis(k.not)}</span>` : ''}${k.uyari ? ` <span class="soluk">${kacis(k.uyari)}</span>` : ''}</li>`).join('');
       return `<p><b>${kacis(ad)}</b> · ${kacis(puan)}</p><ul>${kalemler}</ul>`;
     }).join('');
     return `<div class="puan-ozeti">

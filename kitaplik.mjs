@@ -111,6 +111,7 @@ function uakToplami(yayinlar, esleme) {
     const ortakKalem = typeof ortak === 'string' ? ortaklar.get(ortak) : null;
     if (ortakKalem) {
       ortakKalem.anahtarlar.push(y.anahtar);
+      if (y.dogrulanmadi) ortakKalem.dogrulanmayan.push(y.anahtar);
       ortakKalem.kisaAd += ` · ${y.kisaAd}`;
       if (ortakKalem.donem !== (y.donem ?? null)) ortakKalem.donem = 'karisik'; // grubun dönemi ancak hepsi aynıysa belli
       continue;
@@ -118,9 +119,10 @@ function uakToplami(yayinlar, esleme) {
     const no = madde?.split('-')[0] || null;
     const kosul = madde && Object.hasOwn(kosullu, madde) ? String(kosullu[madde]) : null;
     const kalem = { anahtarlar: [y.anahtar], kisaAd: y.kisaAd, madde, puan, kosul, donem: y.donem ?? null };
-    // Kanıtı henüz görülmemiş kalem (ör. özet kitabı bulunmamış bildiri) toplamlara girmez; olası puanı ayrıca gösterilir
-    if (y.dogrulanmadi && puan > 0) { kalem.bekleyen = puan; kalem.puan = 0; kalem.not = `Kanıtı doğrulanınca ${puan} puan (şimdilik toplama katılmadı).`; }
-    if (typeof ortak === 'string') ortaklar.set(ortak, kalem);
+    // Kanıtı henüz görülmemiş kalem (ör. özet kitabı bulunmamış bildiri) toplamlara girmez; olası puanı ayrıca gösterilir.
+    // Ortak grupta doğrulama üye üye tutulur; eşik aşağıda yalnız doğrulanmış üyelerle denetlenir.
+    if (typeof ortak === 'string') { kalem.dogrulanmayan = y.dogrulanmadi ? [y.anahtar] : []; ortaklar.set(ortak, kalem); }
+    else if (y.dogrulanmadi && puan > 0) { kalem.bekleyen = puan; kalem.puan = 0; kalem.not = `Kanıtı doğrulanınca ${puan} puan (şimdilik toplama katılmadı).`; }
     if (!gruplar.has(no)) {
       const ad = no === null ? 'ÜAK maddesi yok' : Object.hasOwn(maddeAdlari, no) ? String(maddeAdlari[no]) : '';
       gruplar.set(no, { madde: no, ad, ham: 0, sayilan: 0, sinir: null, kalemler: [] });
@@ -130,18 +132,31 @@ function uakToplami(yayinlar, esleme) {
     grup.kalemler.push(kalem);
   }
 
-  // Ortak grupta yalnız künyesi ve rafı geçerli olan yayınlar eşiğe sayılır.
+  // Ortak grupta yalnız künyesi ve rafı geçerli, kanıtı doğrulanmış yayınlar eşiğe sayılır. Doğrulanmamış üyelerle eşiğe
+  // ulaşan grup "bekliyor" olur; onlarla da ulaşamayan grup 0 puandır (bekleyen puanı da yoktur).
   for (const [anahtar, kalem] of ortaklar) {
     const enAz = esleme.ortakUak[anahtar].enAzKayit ?? 1;
     if (!Number.isInteger(enAz) || enAz < 1) throw new Error(`ÜAK kayıt eşiği geçersiz: ${anahtar}`);
-    if (kalem.anahtarlar.length >= enAz) continue;
-    kalem.puan = 0;
-    kalem.not = `En az ${enAz} geçerli kayıt gerekli (${kalem.anahtarlar.length} kayıt var).`;
+    const tum = kalem.anahtarlar.length, dogrulanan = tum - kalem.dogrulanmayan.length;
+    const eksikNot = kalem.dogrulanmayan.length ? `; ${kalem.dogrulanmayan.length} kaydın kanıtı doğrulanmadı` : '';
+    if (dogrulanan >= enAz) {
+      if (eksikNot) kalem.uyari = `Doğrulanmamış ${kalem.dogrulanmayan.length} kayıt eşiğe sayılmadı (${dogrulanan} doğrulanmış kayıt eşiği karşılıyor).`;
+      continue;
+    }
+    if (tum >= enAz && kalem.puan > 0) {
+      kalem.bekleyen = kalem.puan; kalem.puan = 0;
+      kalem.not = `En az ${enAz} doğrulanmış kayıt gerekli (${dogrulanan} doğrulanmış${eksikNot}). Kanıtlar doğrulanınca ${kalem.bekleyen} puan (şimdilik toplama katılmadı).`;
+      continue;
+    }
+    kalem.puan = 0; delete kalem.bekleyen;
+    kalem.not = `En az ${enAz} geçerli kayıt gerekli (${tum} kayıt var${eksikNot}).`;
   }
   // Temkinli ortak grup (ör. tezle örtüşme riski): puanı toplama girmez, "bekliyor" olarak ayrıca gösterilir
   for (const [anahtar, kalem] of ortaklar) {
     const temkin = esleme.ortakUak[anahtar].temkinli;
-    if (!temkin || kalem.puan <= 0) continue;
+    if (!temkin) continue;
+    kalem.temkinli = String(temkin); // ayrıntı kutusu nedenini gösterir (puanı zaten bekliyor ya da sıfır olsa da)
+    if (kalem.puan <= 0) continue;
     kalem.bekleyen = kalem.puan; kalem.puan = 0;
     kalem.not = `${String(temkin)} Kabul edilirse ${kalem.bekleyen} puan (şimdilik toplama katılmadı).`;
   }

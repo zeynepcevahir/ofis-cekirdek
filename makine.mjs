@@ -26,15 +26,30 @@ export const MAKINE_ADI = { windows: 'Windows', mac: 'Mac' };
 export const YEREL = process.env.OFIS_YEREL ?? (MAC ? path.join(os.homedir(), 'Library', 'Application Support', 'Ofis') : KOK);
 export const PAYLASIM = process.env.OFIS_PAYLASIM ?? path.join(KOK, 'paylasim');
 export const OZET_NABIZ = 30 * 60 * 1000; // özet değişmese de bu aralıkta yenilenir (devir.mjs)
-export const TEK_KIP_UYARISI = 'Öbür bilgisayar da açık; tek bilgisayar kipi bu sırada devre dışı';
+// Nabız tazelik eşiği: yazma aralığının iki katı. Tek bir nabız geç eşitlense de öbür bilgisayar "kapalı" sanılmasın.
+export const NABIZ_TAZE = 2 * OZET_NABIZ;
+// İki bilgisayar da tek kipte açıksa karşılıklı askı olmasın diye askıda iki bilgisayar düzenine dönülür:
+// Windows ana kalır (yazmayı sürdürür), Mac ortak dosyalara yazmaz; Mac'in notları devir notu olarak gider.
+export const TEK_KIP_UYARISI = MAC
+  ? "Windows da açık: tek bilgisayar kipi askıda. Ortak dosyaları Windows yazar; buradan düşülen notlar devir notu olarak gider."
+  : "Mac de açık: tek bilgisayar kipi askıda. Ana bilgisayar Windows: ortak dosyaları yalnız bu bilgisayar yazar, Mac'in notları buraya aktarılır.";
+export const ACILIS_UYARISI = 'Ofis yeni açıldı: öbür bilgisayarın nabzı bekleniyor (birkaç dakika ortak dosyalara yazılmaz; notlar devir notu olarak gider).';
 export const karsiOzeti = () => jsonOku(path.join(PAYLASIM, `${KARSI}.json`));
 export function tekKipAskida(ozet) {
   if (!TEK_BILGISAYAR) return false;
   const t = (ozet === undefined ? karsiOzeti() : ozet)?.guncellendi;
-  return typeof t === 'string' && Date.now() - Date.parse(t) <= OZET_NABIZ;
+  return typeof t === 'string' && Date.now() - Date.parse(t) <= NABIZ_TAZE;
 }
+// Açılış beklemesi (yalnız tek kip): sunucu ilk nabzını yazar, sonra öbür bilgisayarın nabzı OneDrive'dan eşitlenebilsin
+// diye bir süre ortak dosyalara yazmaz. Sunucu acilisBeklemesiBaslat() ile başlatır; komut satırı araçlarında bekleme yok.
+const ACILIS_BEKLE = Number(process.env.OFIS_ACILIS_BEKLE_MS ?? 3 * 60 * 1000); // (testte kısaltılır)
+let acilisBitis = 0;
+export function acilisBeklemesiBaslat(simdi = Date.now()) { if (TEK_BILGISAYAR) acilisBitis = simdi + ACILIS_BEKLE; }
+export const acilisBekleniyor = () => Date.now() < acilisBitis;
 // Nabız her yazma öncesi diskten okunur; sunucu çalışırken öbür bilgisayar açılabilir.
-export const ortakYazabilir = () => ANA_BILGISAYAR && !tekKipAskida();
+export const ortakYazabilir = () => ANA_BILGISAYAR && !acilisBekleniyor() && (!MAC || !tekKipAskida());
+// Ortak yazma neden yapılamıyor? (409 yanıtları ve pano uyarısı için; yazılabiliyorsa null)
+export const yazmaEngeli = () => !ANA_BILGISAYAR ? null : acilisBekleniyor() ? ACILIS_UYARISI : MAC && tekKipAskida() ? TEK_KIP_UYARISI : null;
 
 // OneDrive kökü: KOK = <OneDrive>/<masaüstü>/<kat klasörü>/Ofis
 const ONEDRIVE_KOK = path.resolve(KOK, '..', '..', '..');

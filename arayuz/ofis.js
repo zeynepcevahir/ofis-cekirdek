@@ -437,7 +437,7 @@ const ODAK_ALANLARI = '#sira-sende, #karsi, #bugun, #bina';
 function odakYolu(el) {
   const alan = el?.closest?.(ODAK_ALANLARI); if (!alan || el === alan) return null;
   // Devir listesi yenilenince sırası değişebilir; satırı ve düğmesini not kimliğinden bul.
-  if (el.dataset?.not) return { alan: alan.id, not: el.dataset.not, etiket: el.localName };
+  if (el.dataset?.not) return { alan: alan.id, not: el.dataset.not, sinif: el.classList.contains('devir-yeniden') ? 'devir-yeniden' : 'satir-ac' };
   if (el.matches('.devir-notlari > summary')) return { alan: alan.id, devirBasligi: true };
   const yol = [];
   for (let e = el; e !== alan; e = e.parentElement) yol.unshift([...e.parentElement.children].indexOf(e));
@@ -449,7 +449,7 @@ function yoldanBul(y) {
   if (y.devirBasligi) return e?.querySelector('.devir-notlari > summary');
   if (y.not) {
     const sec = `[data-not="${CSS.escape(y.not)}"]`;
-    return e?.querySelector(`${y.etiket}${sec}`) ?? e?.querySelector(`li[data-id]${sec}`) ?? e?.querySelector('.devir-notlari > summary');
+    return e?.querySelector(`.${y.sinif}${sec}`) ?? e?.querySelector(`.satir-ac${sec}`) ?? e?.querySelector('.devir-notlari > summary');
   }
   for (const i of y.yol) { e = e?.children[i]; if (!e) break; }
   const uygun = e && (!y.id || (e.dataset.id ?? e.dataset.oda) === y.id);
@@ -669,29 +669,35 @@ try { devirNotlariAcik = localStorage.getItem('ofis-devir-notlari-acik') === 'tr
 function karsiCiz() {
   const k = $('#karsi'); if (!k) return;
   const d = veri.devir;
+  // Tek kip uyarısı kalıcı bir durum kabında (index.html): yalnız metni değişir, ekran okuyucu her dakika yeniden okumaz.
+  const u = $('#karsi-uyari'), uyari = d?.uyari ?? '';
+  if (u && u.textContent !== uyari) u.textContent = uyari;
   const odalar = (d?.karsi?.odalar ?? []).filter(o => Date.now() - o.son < 7 * GUN);
   const notlar = (d?.notlar ?? []).slice(0, 5);
-  if (!d || (!d.uyari && !odalar.length && !notlar.length && !(veri.vekilOnerisi?.ac?.length || veri.vekilOnerisi?.cikar?.length))) { k.hidden = true; k.innerHTML = ''; return; }
+  if (!d || (!odalar.length && !notlar.length && !(veri.vekilOnerisi?.ac?.length || veri.vekilOnerisi?.cikar?.length))) { k.hidden = true; k.innerHTML = ''; return; }
   k.hidden = false;
-  const uyari = d.uyari ? `<div role="status" class="kirmizi-yazi"><b>${kacis(d.uyari)}</b></div>` : '';
   const bilinen = id => veri.odalar.some(o => o.id === id);
-  // Öbür bilgisayar 30 dk'da bir "açığım" yazar; 45 dk'dır ses yoksa kapalı ya da eşitleme durmuş: "çalışılıyor" gösterilmez.
-  const karsiT = Date.parse(d.karsi?.guncellendi ?? 0) || 0, karsiTaze = Date.now() - karsiT < 45 * 60e3;
-  const satir = (id, ic, not = null) => `<li${bilinen(id) ? ` data-id="${kacis(id)}" tabindex="0" role="button"` : ''}${not ? ` data-not="${kacis(not)}"` : ''}>${ic}</li>`;
+  // Öbür bilgisayar 30 dk'da bir "açığım" yazar; 60 dk'dır ses yoksa kapalı ya da eşitleme durmuş: "çalışılıyor" gösterilmez.
+  // Eşik sunucudakiyle aynı (makine.mjs → NABIZ_TAZE): pano ile tek kip askısı aynı anda "açık" desin.
+  const karsiT = Date.parse(d.karsi?.guncellendi ?? 0) || 0, karsiTaze = Date.now() - karsiT < 60 * 60e3;
+  // Satır düz <li>; odayı açan ayrı, gerçek bir düğme (içinde başka düğme olan role="button" kalmasın).
+  // Odası bilinmeyen satırda ad düz yazı kalır. Not satırlarında düğme not kimliğini taşır (odak yenilemeden sonra geri bulunur).
+  const ac = (id, ad, not = null) => bilinen(id) ? `<button type="button" class="satir-ac" data-id="${kacis(id)}"${not ? ` data-not="${kacis(not)}"` : ''} aria-label="${kacis(`${ad}: odayı aç`)}">${kacis(ad)}</button>` : `<b>${kacis(ad)}</b>`;
+  const satir = (id, ic, not = null) => `<li${bilinen(id) ? ` data-satir="${kacis(id)}"` : ''}${not ? ` data-not-satir="${kacis(not)}"` : ''}>${ic}</li>`;
   const sol = odalar.length ? `<div><h3>${d.karsiAdi === 'Mac' ? "💻 Mac'te" : "🖥 Windows'ta"} son çalışmalar
       <span class="soluk">· ${karsiTaze ? `${goreli(karsiT)} önce eşitlendi` : `${goreli(karsiT)}'dır haber yok (kapalı ya da OneDrive eşitlemiyor)`}</span></h3>
-    <ul>${odalar.slice(0, 6).map(o => satir(o.id, `<b>${kacis(o.ad)}</b> <span class="soluk">${goreli(o.son)} önce${o.calisan && karsiTaze ? ' · çalışılıyor' : ''}${o.vekil ? ' · 🛟' : ''}</span>${o.sonBaslik ? ` — ${kacis(o.sonBaslik)}` : ''}`)).join('')}</ul></div>` : '';
+    <ul>${odalar.slice(0, 6).map(o => satir(o.id, `${ac(o.id, o.ad)} <span class="soluk">${goreli(o.son)} önce${o.calisan && karsiTaze ? ' · çalışılıyor' : ''}${o.vekil ? ' · 🛟' : ''}</span>${o.sonBaslik ? ` — ${kacis(o.sonBaslik)}` : ''}`)).join('')}</ul></div>` : '';
   const giden = d.tekKip || d.makine === 'mac';
   const sag = notlar.length ? `<details class="devir-notlari"${devirNotlariAcik ? ' open' : ''}>
     <summary>${d.tekKip ? 'Giden devir notları' : giden ? "Windows'a giden devir notları" : "Mac'ten gelen devir notları"} · ${notlar.length}</summary>
     <ul>${notlar.map(n => { const [ad, ip] = Object.hasOwn(DEVIR_DURUM, n.durum) ? DEVIR_DURUM[n.durum] : ['bilinmiyor', '']; return satir(n.oda,
-      `<span class="devir-durum ${kacis(n.durum)}" title="${kacis(d.tekKip && n.durum === 'bekliyor' ? 'Ana bilgisayar henüz aktarmadı' : ip)}">${kacis(ad)}</span> <b>${kacis(n.odaAd ?? '')}</b> <span class="soluk">${goreli(Date.parse(n.zaman))} önce</span>${n.durum === 'silindi' && giden ? ` <button type="button" class="devir-yeniden" data-not="${kacis(n.id)}">yeniden gönder</button>` : ''} — ${kacis(n.ozet)}`, n.id); }).join('')}</ul></details>` : '';
+      `<span class="devir-durum ${kacis(n.durum)}" title="${kacis(d.tekKip && n.durum === 'bekliyor' ? 'Ana bilgisayar henüz aktarmadı' : ip)}">${kacis(ad)}</span> ${ac(n.oda, n.odaAd || n.oda, n.id)} <span class="soluk">${goreli(Date.parse(n.zaman))} önce</span>${n.durum === 'silindi' && giden ? ` <button type="button" class="devir-yeniden" data-not="${kacis(n.id)}">yeniden gönder</button>` : ''} — ${kacis(n.ozet)}`, n.id); }).join('')}</ul></details>` : '';
   // Mac: vekili olmayan sık odalar ve uzun süredir boşta duran vekiller (vekil.mjs; haftalık bakım da aynı kuralı kullanır)
   const vo = veri.vekilOnerisi;
   const alt = vo && (vo.ac.length || vo.cikar.length) ? `<div class="vekil-onerisi"><h3>🛟 Vekil önerisi <span class="soluk">· haftalık bakım bunları kendiliğinden yapar</span></h3>
     ${vo.ac.length ? `<p>Sık kullanılıyor, vekili yok: ${vo.ac.map(x => `<b>${kacis(x.baslik.replace(/^🛟\s*|\s*·\s*Vekil$/g, ''))}</b> <span class="soluk">(${Math.round(x.dk / 60 * 10) / 10} sa)</span>`).join(', ')}</p>` : ''}
     ${vo.cikar.length ? `<p>21 gündür boşta (sabitten çıkabilir): ${vo.cikar.map(x => kacis(x.baslik)).join(', ')}</p>` : ''}</div>` : '';
-  k.innerHTML = uyari + sol + sag + alt;
+  k.innerHTML = sol + sag + alt;
   if (alt) k.hidden = false;
 }
 $('#karsi')?.addEventListener('click', async e => {
@@ -702,8 +708,9 @@ $('#karsi')?.addEventListener('click', async e => {
     try { await postla('devir-yeniden', { id: yb.dataset.not }); bildirimGoster(`Not yeniden gönderildi (${veri.devir?.tekKip ? 'ana bilgisayar' : 'Windows Ofis'} yöneticiye aktaracak)`); await yukle(true); }
     catch (h) { bildirimGoster(`Gönderilemedi: ${h.message}`); yb.disabled = false; }
     return; }
-  const li = e.target.closest('li[data-id]'); if (li) cekmeceAc(li.dataset.id); });
-$('#karsi')?.addEventListener('keydown', e => { const li = e.target.closest('li[data-id]'); if (li === e.target && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); cekmeceAc(li.dataset.id); } });
+  // Düğme klavyeyle de tıklanır (Enter/Boşluk); fareyle satırın boş yerine tıklamak da odayı açar.
+  const ac = e.target.closest('button.satir-ac') ?? e.target.closest('li[data-satir]');
+  if (ac) cekmeceAc(ac.dataset.id ?? ac.dataset.satir); });
 
 // Sekme başlığı: önce cevabını bekleyen sayısı, sonra çalışan masa. Ör. "(3) Ofis · 2 masa"
 // Odak modunda sayı gösterilmez (sekme de dikkat çekmesin).
@@ -851,7 +858,7 @@ $('#bugun').addEventListener('click', e => {
 $('#kapat').addEventListener('click', cekmeceKapat);
 // Panelin dışında boş bir yere tıklamak paneli kapatır (28.11). Başka odaya/dala/karta, düğmeye, bağlantıya, forma,
 // 3B sahneye ve ağaç çizimine (sürükleyerek kaydırma) tıklamak sayılmaz; yazı seçerken de kapanmaz.
-const DISARI_SAYILMAZ = '#cekmece, .oda, .oda3b, .dal, li[data-id], a, button, input, select, textarea, label, summary, canvas, .sahne3b, .agac-svg, .agac-yakin, #tost';
+const DISARI_SAYILMAZ = '#cekmece, .oda, .oda3b, .dal, li[data-id], li[data-satir], a, button, input, select, textarea, label, summary, canvas, .sahne3b, .agac-svg, .agac-yakin, #tost';
 document.addEventListener('click', e => {
   const c = $('#cekmece'); if (!c || c.hidden || e.button !== 0) return;
   if (!e.target.isConnected || e.target.closest?.(DISARI_SAYILMAZ)) return;

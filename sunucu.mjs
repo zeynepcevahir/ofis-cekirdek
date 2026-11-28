@@ -18,7 +18,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { topla, ornekYaz, gelenYolu, bellekAyarla, EVRELER, AGAC, durumEvresi } from './topla.mjs';
 import { bellekOlc } from './bellek.mjs';
-import { MAC, ANA_BILGISAYAR, TEK_BILGISAYAR, TEK_KIP_UYARISI, YEREL, atomikYaz, jsonOku, yerelYol, ortakYazabilir } from './makine.mjs';
+import { MAC, ANA_BILGISAYAR, TEK_BILGISAYAR, TEK_KIP_UYARISI, YEREL, atomikYaz, jsonOku, yerelYol, ortakYazabilir, yazmaEngeli, acilisBeklemesiBaslat } from './makine.mjs';
 import { vekilOnerisi } from './vekil.mjs';
 import { KISI } from './kisi.mjs';
 import { kitaplikVerisi, kapakYolu } from './kitaplik.mjs';
@@ -70,7 +70,7 @@ function odakYaz(odalar) {
 }
 // Akademik ağaç: bir çalışmanın evresini elle değiştir (yalnız 03 katındaki odalar). veri/agac.json
 function evreYaz(odaId, evre) {
-  if (!ortakYazabilir()) return [409, { hata: TEK_BILGISAYAR ? TEK_KIP_UYARISI : "Evre yalnız Windows'taki Ofis'ten değiştirilir (veri/agac.json'u tek bilgisayar yazar)." }];
+  if (!ortakYazabilir()) return [409, { hata: TEK_BILGISAYAR ? yazmaEngeli() ?? TEK_KIP_UYARISI : "Evre yalnız Windows'taki Ofis'ten değiştirilir (veri/agac.json'u tek bilgisayar yazar)." }];
   const oda = eslemeOku().odalar.find(o => o.id === odaId && !o.gizli && o.kat === '03');
   if (!oda) return [404, { hata: 'Akademik katta böyle bir oda yok.' }];
   if (!EVRELER.includes(evre)) return [400, { hata: 'Geçersiz evre.' }];
@@ -172,6 +172,8 @@ async function dakikalik() {
   } catch (h) { console.error('dakikalık iş hatası:', h.message); }
   finally { turSuruyor = false; }
 }
+// Tek kip: ilk tur nabzı yazar; öbür bilgisayarın nabzı eşitlenene dek (birkaç dakika) ortak dosyalara yazılmaz (makine.mjs).
+acilisBeklemesiBaslat();
 dakikalik();
 setInterval(dakikalik, 60 * 1000);
 
@@ -243,18 +245,25 @@ function notDus(odaId, metin, kimlik) {
   return sonuc ? [200, { tamam: true, ...sonuc }] : macNotuDus(oda, temiz, kimlik, ham);
 }
 // Yanlış düşülen notu geri al: yalnız o odanın dosyasındaki, henüz okunmamış ([ ]) birebir aynı son satır silinir.
+// Okuma ile yazma arasında dosya değiştiyse (yönetici o an düzenliyor, OneDrive eşitledi) yazılmaz: 409 döner.
 function notGeriAl(odaId, satir) {
   if (!ANA_BILGISAYAR || (TEK_BILGISAYAR && devirNotuKimligi(satir))) { onbellek = null; return macNotuGeriAl(odaId, satir); }
-  if (!ortakYazabilir()) return [409, { hata: TEK_KIP_UYARISI }];
+  if (!ortakYazabilir()) return [409, { hata: yazmaEngeli() ?? TEK_KIP_UYARISI }];
   const oda = eslemeOku().odalar.find(o => o.id === odaId && !o.gizli);
   if (!oda?.durumDosyasi || !/^- \[ \] \d{4}-\d\d-\d\d \d\d:\d\d · /.test(String(satir ?? ''))) return [400, { hata: 'Geri alınamadı.' }];
   const dosya = path.join(KOK, gelenYolu(oda.durumDosyasi));
-  let metin; try { metin = fs.readFileSync(dosya, 'utf8'); } catch { return [404, { hata: 'Not dosyası yok.' }]; }
+  let metin, once;
+  try { once = fs.statSync(dosya); metin = fs.readFileSync(dosya, 'utf8'); } catch { return [404, { hata: 'Not dosyası yok.' }]; }
   const ayrac = metin.includes('\r\n') ? '\r\n' : '\n'; // elle Windows biçiminde kaydedilmiş dosya da olur
   const satirlar = metin.split(/\r?\n/);
   const i = satirlar.lastIndexOf(satir);
   if (i < 0) return [409, { hata: 'Not bulunamadı (okunmuş ya da değişmiş olabilir).' }];
-  satirlar.splice(i, 1); atomikYaz(dosya, satirlar.join(ayrac));
+  satirlar.splice(i, 1);
+  // Yazmadan hemen önce: değişme zamanı ve boyut okunduğu andaki gibi mi? (okunan metnin boyutu da tutmalı)
+  let simdi = null; try { simdi = fs.statSync(dosya); } catch {}
+  if (!simdi || simdi.mtimeMs !== once.mtimeMs || simdi.size !== once.size || Buffer.byteLength(metin, 'utf8') !== simdi.size)
+    return [409, { hata: 'Not dosyası bu arada değişti; geri alınmadı. Yeniden deneyin.' }];
+  atomikYaz(dosya, satirlar.join(ayrac));
   onbellek = null;
   return [200, { tamam: true }];
 }
