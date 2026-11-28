@@ -17,7 +17,7 @@ Elle denemek için:
 ```bash
 git clone <bu deponun adresi> ofis && cd ofis
 cp kisi.ornek.json kisi.json
-cp ornek/odalar.json odalar.json && cp -r ornek/durum durum
+cp ornek/odalar.json odalar.json && cp ornek/kitaplik.json kitaplik.json && cp -r ornek/durum durum
 node sunucu.mjs
 ```
 
