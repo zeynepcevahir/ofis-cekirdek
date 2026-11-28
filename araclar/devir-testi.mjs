@@ -706,6 +706,196 @@ function panodaNot(kip, makine, { nabizYasi = kip === 'tek' && !makine ? null : 
   git('reset', '-q', 'HEAD', '--', 'ornek.txt');
   yaz(soyad);
   t('tarama: --indeks bulgu yalnız çalışma kopyasındaysa 0 döner', indeks().status === 0);
+
+  const betik = path.join(KAYNAK, 'araclar', 'cekirdege-aktar.mjs');
+  const gitOrtami = { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: os.devNull };
+  for (const ad of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE',
+    'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_CONFIG_COUNT',
+    'GIT_CONFIG_PARAMETERS', 'OFIS_TARAMA_KISISIZ']) delete gitOrtami[ad];
+
+  function dosyaYaz(klasor, ad, icerik) {
+    const yol = path.join(klasor, ad);
+    fs.mkdirSync(path.dirname(yol), { recursive: true });
+    fs.writeFileSync(yol, icerik);
+    return yol;
+  }
+  const kisiYaz = (klasor, kisi) => dosyaYaz(klasor, 'kisi.json', JSON.stringify(kisi));
+  const kaynakYaz = (depo, kaynak) => dosyaYaz(depo, path.join('.git', 'ofis-kaynak'), kaynak);
+  const betikKopyala = hedef => dosyaYaz(hedef, path.join('araclar', 'cekirdege-aktar.mjs'), fs.readFileSync(betik));
+  function kurTarama(ad) {
+    const kok = path.join(GECICI, 'tarama-denemeleri', ad);
+    const depo = path.join(kok, 'depo'), kaynak = path.join(kok, 'kaynak');
+    fs.mkdirSync(depo, { recursive: true });
+    kisiYaz(kaynak, { tarama: { yasak: [soyad] } });
+    return { kok, depo, kaynak };
+  }
+  const depoGit = (depo, args, secenek) => execFileSync('git', ['-C', depo, ...args], {
+    encoding: 'utf8', env: gitOrtami, ...secenek,
+  }).trim();
+  const calistir = (args, { komut = betik, env = gitOrtami } = {}) =>
+    spawnSync(process.execPath, [komut, ...args], { encoding: 'utf8', env });
+  const yerler = sonuc => sonuc.bulgular.map(b => b.yer);
+  const ayni = (gercek, beklenen) => gercek.length === beklenen.length &&
+    gercek.every((deger, i) => deger === beklenen[i]);
+  const ornekEposta = ['uydurma', 'fixture.invalid'].join('@');
+
+  const denemeler = [
+    ['ham indeks, sembolik bağ, alt modül ve alternatif indeks', () => {
+      const { depo, kaynak } = kurTarama('ham-indeks');
+      const git = (args, secenek) => depoGit(depo, args, secenek);
+      git(['init', '-q', '--template=']);
+      git(['-c', 'user.name=Deneme', '-c', 'user.email=x@example.com',
+        'commit', '-qm', 'deneme', '--allow-empty', '--no-gpg-sign']);
+      kaynakYaz(depo, kaynak);
+      dosyaYaz(depo, '.gitattributes', 'kodlama.txt text working-tree-encoding=UTF-16LE eol=crlf\nfiltre.txt filter=deneme\n');
+      git(['config', 'filter.deneme.smudge', 'printf temiz']);
+      git(['add', '.gitattributes']);
+
+      const env = { ...gitOrtami, GIT_INDEX_FILE: path.join(depo, '.git', 'alternatif') };
+      const secenek = { env };
+      git(['read-tree', 'HEAD'], secenek);
+      git(['add', '.gitattributes'], secenek);
+      const blob = input => git(['hash-object', '-w', '--stdin'], { input });
+      const ekle = (mod, sha, ad) => git(['update-index', '--add', '--cacheinfo', mod, sha, ad], secenek);
+      const iz = blob(soyad + '\n');
+      ekle('100644', iz, 'kodlama.txt');
+      ekle('100644', iz, 'filtre.txt');
+      ekle('120000', blob('./' + soyad + '/hedef'), 'bag.txt');
+      ekle('160000', git(['rev-parse', 'HEAD']), soyad + '-altmodul');
+      // Windows dosya adlarında sekme ve satır sonu kullanılamaz.
+      const siraDisi = process.platform === 'win32' ? 'boşluk ve çizgi.txt' : 'sekme\tve\nsatir.txt';
+      ekle('100644', blob(Buffer.from(' '.repeat(1024 * 1024 + 10) + '\n\0' + soyad)), siraDisi);
+
+      const normal = calistir(['--indeks', depo]);
+      const alternatif = calistir(['--indeks', depo], { env });
+      return normal.status === 0 && alternatif.status === 1 &&
+        ['kodlama.txt:1', 'filtre.txt:1', 'bag.txt:1', siraDisi + ':2'].every(yer => alternatif.stdout.includes(yer)) &&
+        !alternatif.stdout.includes('altmodul');
+    }],
+    ['zorunlu kaynak, kişisiz tarama ve aktarımda eksik kişi dosyası', () => {
+      const { kok, depo, kaynak } = kurTarama('zorunlu-kaynak');
+      depoGit(depo, ['init', '-q', '--template=']);
+      kisiYaz(depo, {});
+      const indeks = secenek => calistir(['--indeks', depo], secenek);
+      const kaynakEksik = () => {
+        const sonuc = indeks();
+        return sonuc.status === 1 &&
+          /Hata:.*\.git\/ofis-kaynak dosyasına Ofis klasörünüzün tam yolunu yazın/.test(sonuc.stderr);
+      };
+      const eksikSonuclar = [kaynakEksik()];
+      kaynakYaz(depo, path.join(kaynak, 'yok'));
+      eksikSonuclar.push(kaynakEksik());
+      kaynakYaz(depo, kaynak);
+      fs.rmSync(path.join(kaynak, 'kisi.json'));
+      eksikSonuclar.push(kaynakEksik());
+      dosyaYaz(kaynak, 'kisi.json', '{');
+      eksikSonuclar.push(kaynakEksik());
+
+      const env = { ...gitOrtami, OFIS_TARAMA_KISISIZ: '1' };
+      const temiz = indeks({ env });
+      dosyaYaz(depo, 'not.txt', ornekEposta + '\n' + soyad);
+      depoGit(depo, ['add', '--', 'not.txt']);
+      const bulgu = indeks({ env });
+      const tarama = calistir(['--tara', depo]);
+      const komut = betikKopyala(path.join(kok, 'aktarim'));
+      const hedef = path.join(kok, 'yeni');
+      const aktar = calistir(['--hedef', hedef], { komut, env });
+      return eksikSonuclar.every(Boolean) && temiz.status === 0 && /^Uyarı:.*Genel kalıplarla/.test(temiz.stderr) &&
+        bulgu.status === 1 && bulgu.stdout.includes('not.txt:1 · e-posta') && !bulgu.stdout.includes('yasak sözcük ·') &&
+        tarama.status === 1 && aktar.status === 1 && /kisi\.json okunamadı/.test(aktar.stderr) && !fs.existsSync(hedef);
+    }],
+    ['dolu hedef korunur, boş veya zorlanan hedefe aktarılır', () => {
+      const { kok, depo, kaynak } = kurTarama('aktarim-hedefi');
+      const komut = betikKopyala(kaynak);
+      dosyaYaz(kaynak, 'sunucu.mjs', '// deneme');
+      fs.mkdirSync(path.join(kaynak, 'arayuz', 'vendor'), { recursive: true });
+      const koru = dosyaYaz(depo, '.koru', 'dokunma');
+      const aktar = (hedef, ...args) => calistir(['--hedef', hedef, ...args], { komut });
+      const durdu = aktar(depo);
+      const korundu = fs.existsSync(koru) && fs.readFileSync(koru, 'utf8') === 'dokunma';
+      const zorlandi = aktar(depo, '--zorla');
+      const bos = path.join(kok, 'bos');
+      fs.mkdirSync(bos);
+      const bosAktarim = aktar(bos);
+      return durdu.status === 1 && durdu.stderr.includes('hedef bir git deposu değil ve boş değil; içeriği silinirdi') &&
+        korundu && zorlandi.status === 0 && !fs.existsSync(koru) && bosAktarim.status === 0;
+    }],
+    ['Unicode ayırıcılar ve kısa sözcüğün harf sınırı', async () => {
+      const { depo, kaynak } = kurTarama('unicode-sinir');
+      kisiYaz(kaynak, { ad: 'Zuv', tarama: { yasak: ['Mavi Bulut'] } });
+      dosyaYaz(depo, 'not.txt', ['Zuv2026', '2026Zuv', 'AzuvA', '𐐨Zuv', 'Zuv𐐨', 'Zuv2A',
+        'Mavi—_·Bulut', 'Mavi –_.Bulut', 'Mavi\tBulut'].join('\n'));
+      return ayni(yerler(await tara(depo, kaynak)), [1, 2, 6, 8, 9].map(i => 'not.txt:' + i));
+    }],
+    ['kalıplar içeriği atlanan dosyanın adında da aranır', async () => {
+      const { depo, kaynak } = kurTarama('atlanan-dosya-adi');
+      const ad = ornekEposta + '.png';
+      dosyaYaz(depo, path.join('arayuz', 'vendor', ad), soyad);
+      const { bulgular } = await tara(depo, kaynak);
+      return bulgular.length === 1 && bulgular[0].yer === `arayuz/vendor/${ad} (dosya adı)` && bulgular[0].tur === 'e-posta';
+    }],
+    ['depo adresinin iki yanındaki kesin sınırlar', async () => {
+      const { depo, kaynak } = kurTarama('depo-adresi');
+      const adres = `https://example.test/${soyad.toLowerCase()}/depo`;
+      kisiYaz(kaynak, { tarama: { yasak: [soyad], depoAdresi: adres } });
+      const serbest = ['', ' ', '\t', ')', '>', ']', '"', "'", '`', '*', '.', ', ', ': ', '; ', '! ', '? ', '.git', '/', '.git/']
+        .map(son => adres + son);
+      const yasak = [';arsiv', '/alt', '-x', ':arsiv', ',arsiv', '.arsiv', '!arsiv', '?arsiv', '}', '[', '_', '=', 'a', '0', '..']
+        .map(son => adres + son);
+      yasak.push(...['a', 'ı', '9', '_', '.', '-'].map(on => on + adres));
+      dosyaYaz(depo, 'not.txt', [...serbest, '(' + adres, ...yasak].join('\n'));
+      return ayni(yerler(await tara(depo, kaynak)), yasak.map((_, i) => 'not.txt:' + (serbest.length + i + 2)));
+    }],
+    ['tırnaksız kabuk değerleri ve örnekler', async () => {
+      const { depo, kaynak } = kurTarama('kabuk-degerleri');
+      const deger = 'Ab1Cd2Ef3Gh4Ij5K';
+      const bulgulu = ['APP_API_KEY', 'APIKEY_PART', 'MY_TOKEN_2', 'MY_SECRET', 'PASSWORD_HASH']
+        .map((ad, i) => (i % 2 ? '  export ' : '') + ad + '=' + deger);
+      bulgulu.push('token = "' + deger + '"');
+      const temiz = ['my_token=' + deger, 'other TOKEN=' + deger, 'PASSWORD=abc', 'FLAG=' + deger,
+        'SECRET=<UZUN_YER_TUTUCU>', 'TOKEN=prefixYOURexample7', 'API_KEY=prefixxxxexample7', 'APIKEY=prefixChangeme_1234'];
+      dosyaYaz(depo, 'not.env', [...bulgulu, ...temiz].join('\n'));
+      const sonuc = await tara(depo, kaynak);
+      return ayni(yerler(sonuc), bulgulu.map((_, i) => 'not.env:' + (i + 1))) &&
+        sonuc.bulgular.every(b => b.tur === 'gizli alan');
+    }],
+    ['Bib aksanları, komutları ve kişisel bilgi içermeyen uyarı', async () => {
+      const { depo, kaynak } = kurTarama('bib-uyarisi');
+      const kisi = kisiYaz(kaynak, { yollar: { bib: 'deneme.bib' } });
+      const bibDosyasi = dosyaYaz(kaynak, 'deneme.bib', String.raw`@book{dogru1, title={G\"{o}lge {\"o}tesi \c{s}ehir \textit{Yolu}}}
+@book{dogru2, title={Gizl\i{} B'ir Y\'eni \^{a}lem \u{g}ünü}}
+@book{dogru3, title="G{\"o}l \textbf{Kıyısı}"}`);
+      dosyaYaz(depo, 'not.txt', "Gölge ötesi şehir yolu\nGizli B'ir Yeni âlem günü\nGöl Kıyısı\n");
+      const basliklar = yerler(await tara(depo, kaynak));
+      kaynakYaz(depo, kaynak);
+      const uyarilar = [null, 'ayrıştırılamayan içerik', '@book{ozelAnahtar, title={OzelBaslik'].map(bib => {
+        if (bib === null) fs.rmSync(bibDosyasi);
+        else fs.writeFileSync(bibDosyasi, bib);
+        const r = calistir(['--tara', depo], { env: { ...gitOrtami, OFIS_KISI: kisi } });
+        return r.status === 0 && /^Uyarı: Bib[^\n]*$/.test(r.stderr.trim()) && !/ozelAnahtar|OzelBaslik/.test(r.stderr);
+      });
+      return ayni(basliklar, ['not.txt:1', 'not.txt:2', 'not.txt:3']) && uyarilar.every(Boolean);
+    }],
+    ['yalnız arayuz/vendor içeriği atlanır', async () => {
+      const { depo, kaynak } = kurTarama('vendor');
+      for (const parcalar of [['arayuz', 'vendor'], ['vendor'], ['baska', 'vendor'], ['baska', 'arayuz', 'vendor']]) {
+        dosyaYaz(depo, path.join(...parcalar, 'not.txt'), soyad);
+      }
+      return ayni(yerler(await tara(depo, kaynak)), ['baska/arayuz/vendor/not.txt:1', 'baska/vendor/not.txt:1', 'vendor/not.txt:1']);
+    }],
+    ['dizi olmayan serbest ve yasak alanları atlanır', async () => {
+      const { depo, kaynak } = kurTarama('gecersiz-diziler');
+      kisiYaz(kaynak, { ad: soyad, tarama: { serbest: soyad, yasak: { a: 'Baskakuzgun' } } });
+      dosyaYaz(depo, 'not.txt', soyad + '\nBaskakuzgun');
+      return ayni(yerler(await tara(depo, kaynak)), ['not.txt:1']);
+    }],
+  ];
+  for (const [ad, dene] of denemeler) {
+    let sonuc = false;
+    try { sonuc = await dene(); }
+    catch (hata) { console.error(hata.message); }
+    t('tarama: ' + ad, sonuc);
+  }
 }
 
 // --- Tek kipte karşı bilgisayarın nabzı ve devir önizlemesi ---
