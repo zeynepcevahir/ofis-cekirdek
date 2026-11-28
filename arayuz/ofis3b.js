@@ -414,9 +414,9 @@ function sahneKur() {
       const oda = f.oda.value, j = await postla('not', { oda, metin, kimlik: f.dataset.kimlik }); f.metin.value = ''; delete f.dataset.kimlik; delete f.dataset.kimlikMetin;
       sonuc.textContent = `Not düşüldü → ${j.dosya}`; yukle(true);
       bildirimGoster('Not düşüldü', 'Geri al', async () => {
-        try { const g = await postla('not-geri', { oda, satir: j.satir }); sonuc.textContent = g?.iptal ? "Geri alma istendi (Windows Ofis'i uygulayacak)." : 'Not geri alındı.'; yukle(true); }
+        try { const g = await postla('not-geri', { oda, satir: j.satir }); sonuc.textContent = g?.iptal ? `Geri alma istendi (${j.tekKip ? 'ana bilgisayar' : "Windows Ofis'i"} uygulayacak).` : 'Not geri alındı.'; yukle(true); }
         catch (h) { sonuc.textContent = `Geri alınamadı: ${h.message}`; }
-      }, macta() ? 55000 : undefined);
+      }, (j.devir ?? macta()) ? 55000 : undefined);
     }
     catch (h) { sonuc.textContent = h.message; }
     f.querySelector('button').disabled = false;

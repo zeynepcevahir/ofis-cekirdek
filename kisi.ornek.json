@@ -1,9 +1,10 @@
 {
-  "_aciklama": "Örnek kişisel ayar dosyası. Kendi Ofis'inizde bunu kisi.json adıyla kopyalayıp doldurun; kisi.json açık depoya girmez. Göreli yollar Ofis klasörüne göredir.",
+  "_aciklama": "Örnek kişisel ayar dosyası. Kendi Ofis'inizde bunu kisi.json adıyla kopyalayıp doldurun; kisi.json açık depoya girmez. Göreli yollar Ofis klasörüne göredir. Bilgisayarlar: 'iki' (varsayılan) Windows ana, Mac acil durum. 'tek' bu bilgisayarı ana yapar ve devri kapatır.",
   "ad": "Ayşe",
   "hitap": "Ayşe Hoca",
+  "bilgisayarlar": "iki",
   "yollar": {
-    "masaustu": "../..",
+    "masaustu": "",
     "site": "ornek/site"
   },
   "puanlama": { "baslik": "Puan karşılığı", "aciklama": "örnek tablo" },
@@ -13,7 +14,8 @@
   "genelOnAdlar": ["Akademik", "Doktora", "Dersler", "Kod Projeleri", "Dijital", "Kariyer"],
   "vekil": { "kalici": [], "vekilsiz": [] },
   "tarama": {
-    "_aciklama": "araclar/cekirdege-aktar.mjs açık depoda bu sözcükleri, ad/hitabı, odalar.json oda adlarını ve bilgisayarın kullanıcı adını arar. 'serbest': oda adında geçse de genel sayılan sözcükler.",
+    "_aciklama": "araclar/cekirdege-aktar.mjs açık depoda bu sözcükleri, ad/hitabı, oda adlarını, yayın başlıklarını ve bilgisayarın kullanıcı adını arar. 'serbest': genel sayılan sözcükler. 'depoAdresi' doluysa yalnız tam depo adresi sözcük taramasından muaf tutulur.",
+    "depoAdresi": "",
     "yasak": ["Soyadınız", "kurum-alan-adiniz.edu.tr"],
     "serbest": ["Ofis", "Genel", "Akademik", "Doktora", "Dersler", "Dijital", "Kariyer", "Diğer"]
   }

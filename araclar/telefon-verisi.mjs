@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { topla, bellekAyarla } from '../topla.mjs';
 import { bellekOlc } from '../bellek.mjs';
+import { YEREL, jsonOku } from '../makine.mjs';
 
 const KOK = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const GUN = 864e5, SORU_OMRU = 3 * GUN;
@@ -16,7 +17,7 @@ const temizBaslik = s => (s ?? '').replace(/^[👑🏢]\s*/u, '');
 bellekAyarla(await bellekOlc());
 const v = topla();
 // Panoda "Gördüm" ya da ertelenen sorular telefonda da görünmez (ayarlar.json → gorulen / ertelenen).
-let ayar = {}; try { ayar = JSON.parse(fs.readFileSync(path.join(KOK, 'ayarlar.json'), 'utf8')); } catch {}
+const ayar = jsonOku(path.join(YEREL, 'ayarlar.json')) ?? {};
 const gorulen = new Set(ayar.gorulen ?? []), ertelenen = ayar.ertelenen ?? {};
 const simdi = Date.now();
 const tumOdalar = v.odalar; // sorular Lobi dahil hepsinden

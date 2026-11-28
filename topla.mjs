@@ -10,7 +10,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { bellekEsle } from './bellek.mjs';
-import { MAC, YEREL, yolAnahtari, altinda } from './makine.mjs';
+import { MAC, YEREL, yolAnahtari, altinda, atomikYaz, ortakYazabilir } from './makine.mjs';
 import { KISI, kisiYolu } from './kisi.mjs';
 
 // Sunucu dakikada bir bellek ölçer (bellek.mjs, PowerShell) ve sonucu buraya verir; topla() kendisi ölçmez.
@@ -335,9 +335,10 @@ export const durumEvresi = goreliYol => { try { return goreliYol ? evreAdi(durum
 function agacOku() { try { return JSON.parse(fs.readFileSync(AGAC, 'utf8')); } catch { return {}; } }
 let agacKirli = false;
 function agacYazGerekirse(agac) {
-  if (!agacKirli || MAC) return; // veri/agac.json'u yalnız Windows yazar (OneDrive çakışması olmasın)
+  if (!agacKirli) return;
   agacKirli = false;
-  try { const gecici = AGAC + '.tmp'; fs.writeFileSync(gecici, JSON.stringify(agac, null, 2)); fs.renameSync(gecici, AGAC); } catch {}
+  if (!ortakYazabilir()) return; // veri/agac.json'u ortak dosyalara yazabilen ana bilgisayar yazar
+  try { atomikYaz(AGAC, JSON.stringify(agac, null, 2)); } catch {}
 }
 // Proje ağacı: bir kitabın / makalenin kendi başlıkları. Odanın yöneticisi yazar, Ofis yalnız okur:
 //   agac/<durum dosyasıyla aynı ad>.md   (ör. agac/03 Tez.md)
@@ -535,6 +536,7 @@ function iniOku(dosya) {
 }
 function masaustuKatlari() {
   const katlar = {}, renkSay = {};
+  if (!MASAUSTU) return { katlar, renkler: {} };
   let klasorler = [];
   // Mac dosya adlarını ayrışık (NFD: "ş" = "s" + "̧") verebilir; "Arşivi" araması için birleşik biçime çevrilir.
   try { klasorler = fs.readdirSync(MASAUSTU, { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name.normalize('NFC')); } catch { return { katlar, renkler: {} }; }

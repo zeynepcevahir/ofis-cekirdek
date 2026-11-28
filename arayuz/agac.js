@@ -572,10 +572,13 @@
     else if ((e.key === '+' || e.key === '=') && aktif) { e.preventDefault(); aktif.olcekle(1 / 1.4); }
     else if ((e.key === '-' || e.key === '_') && aktif) { e.preventDefault(); aktif.olcekle(1.4); }
     else if (e.key === '0' && aktif) { e.preventDefault(); aktif.sifirla(); }
-    // Esc sırası: çekmece (ofis.js) → dal odağı → tam ekran
-    else if (e.key === 'Escape' && !e.defaultPrevented && acikDal && document.querySelector('#cekmece')?.hidden !== false) { e.preventDefault(); odakKapat(); }
-    // Esc önce çekmeceyi kapatır (ofis.js preventDefault der); çekmece kapalıyken tam ekrandan çıkar
-    else if (e.key === 'Escape' && !e.defaultPrevented && document.body.classList.contains('agac-tam') && document.querySelector('#cekmece')?.hidden !== false) agacTamEkran(false);
+    // Esc sırası: oda çekmecesi → kitap ayrıntısı → dal odağı → tam ekran
+    else if (e.key === 'Escape') {
+      if (e.defaultPrevented || document.querySelector('#cekmece')?.hidden === false ||
+          document.activeElement?.closest('.kitaplik') || document.querySelector('#kitap-ayrinti')) return;
+      if (acikDal) { e.preventDefault(); odakKapat(); }
+      else if (document.body.classList.contains('agac-tam')) agacTamEkran(false);
+    }
   });
   { const q = new URLSearchParams(location.search); if (q.get('gorunum') === 'agac' && q.get('tam') === '1') document.body.classList.add('agac-tam'); }
 })();

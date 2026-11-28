@@ -1,4 +1,5 @@
 #!/bin/sh
-# Commit'ten önce kişisel bilgi taraması. Bir şey bulunursa commit durur.
+# Commit'e girecek içerikte kişisel bilgi taraması. Bir şey bulunursa commit durur.
 # Yasak sözcükler .git/ofis-kaynak'ta yazan Ofis klasöründeki kisi.json ve odalar.json'dan gelir (depoya girmez).
-exec node "$(git rev-parse --show-toplevel)/araclar/cekirdege-aktar.mjs" --tara "$(git rev-parse --show-toplevel)"
+depo=$(git rev-parse --show-toplevel) || exit 1
+exec node "$depo/araclar/cekirdege-aktar.mjs" --indeks "$depo"

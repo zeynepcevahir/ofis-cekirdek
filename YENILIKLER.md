@@ -2,6 +2,17 @@
 
 Her sürümde ne değişti, kendi Ofis'inize uygularken nelere dikkat etmeniz gerekir? En yeni sürüm en üstte.
 
+## 0.2.0 · 2026-11-29 · Tek bilgisayar kipi, kolay kurulum, sıkı tarama
+
+- **Tek bilgisayar kipi:** `kisi.json` → `"bilgisayarlar": "tek"`. Yalnız Mac ya da yalnız Windows kullananlar için: bu bilgisayar ana bilgisayar olur, notlar doğrudan `gelen/`'e yazılır. Öbür bilgisayar son 30 dakikada çalışmışsa kip askıya alınır, ortak dosyalara yazma durur ve panoda uyarı çıkar. Varsayılan `"iki"` (Windows ana, Mac acil durum); eski kurulumlar değişmez.
+- **Sabah ekranı** düzeltmeleri ve ÜAK toplam puanı (kurallar `kitaplik.json` → `uakKurallari`).
+- **Kurulum:** README ve KURULUM'da gerçek depo adresi, git ya da ZIP ile indirme, Windows ve Mac ön koşulları, kaldırma adımları. Temiz klonda ilk açılış için örnek veriler (`ornek/`) artık depoda.
+- **Windows başlatıcısı** (`araclar/arka-planda-baslat.vbs`) Node'u PATH'te, sonra standart kurulum yerlerinde arar; sabit yol yok.
+- **`yollar.masaustu`** örnekte boş gelir; boşsa kat klasörleri taranmaz (eskiden ev dizinine çıkabiliyordu).
+- **Kişisel bilgi taraması** (`araclar/cekirdege-aktar.mjs`): telefon, API anahtarı ve token kalıpları; yayın başlıkları ve farklı yazımları (şapkasız, bitişik, LaTeX aksanlı); dosya adlarında da kalıp araması. `tarama.depoAdresi` yalnız tam depo adresini muaf tutar. Pre-commit kancası artık commit'e girecek (staged) içeriği tarar ve `kisi.json` bulamazsa durur. Aktarım önce geçici klasörde tarar; hedefte kaydedilmemiş değişiklik varsa ya da hedef git'siz dolu bir klasörse durur (`--zorla`).
+
+**Kendi Ofis'inize uygularken:** Yalnız bir bilgisayar kullanıyorsanız `kisi.json`'a `"bilgisayarlar": "tek"` ekleyin. `yollar.masaustu`'yu daha önce boş bırakmadıysanız değişiklik gerekmez. Depoya katkı veriyorsanız `.git/ofis-kaynak` dosyasında Ofis klasörünüzün yolu olsun.
+
 ## 0.1.0 · 2026-11-28 · İlk açık sürüm
 
 - Kişiye özel her şey tek dosyada: `kisi.json` (ad, hitap, yollar, puanlama başlığı, kat adları, vekil odaları, tarama sözcükleri). Örneği: `kisi.ornek.json`.

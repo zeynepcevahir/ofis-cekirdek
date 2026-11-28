@@ -8,8 +8,10 @@ import { fileURLToPath } from 'node:url';
 import { KISI, kisiYolu } from './kisi.mjs';
 
 const KOK = path.dirname(fileURLToPath(import.meta.url));
-const SITE = process.env.OFIS_SITE ?? kisiYolu('site');
-export const BIB = path.join(SITE, 'yayinlar.bib');
+const SITE = process.env.OFIS_SITE || kisiYolu('site'); // boş değer verilmemiş sayılır (BIB ile aynı karar)
+// Yayın listesi: kisi.json → yollar.bib verilmişse o (ör. sitenin tam listesi; sitede gizlenen kayıtlar da içinde),
+// yoksa site klasöründeki yayinlar.bib. Kapaklar her durumda site klasöründen.
+export const BIB = process.env.OFIS_SITE || !KISI.yollar?.bib ? path.join(SITE, 'yayinlar.bib') : kisiYolu('bib');
 const KAPAKLAR = path.join(SITE, 'images', 'kapak');
 const ESLEME = process.env.OFIS_KITAPLIK ?? path.join(KOK, 'kitaplik.json');
 const ANAHTAR = /^[A-Za-z0-9_-]{1,80}$/;
@@ -110,24 +112,60 @@ function uakToplami(yayinlar, esleme) {
     if (ortakKalem) {
       ortakKalem.anahtarlar.push(y.anahtar);
       ortakKalem.kisaAd += ` · ${y.kisaAd}`;
+      if (ortakKalem.donem !== (y.donem ?? null)) ortakKalem.donem = 'karisik'; // grubun dönemi ancak hepsi aynıysa belli
       continue;
     }
     const no = madde?.split('-')[0] || null;
     const kosul = madde && Object.hasOwn(kosullu, madde) ? String(kosullu[madde]) : null;
-    const kalem = { anahtarlar: [y.anahtar], kisaAd: y.kisaAd, madde, puan, kosul };
+    const kalem = { anahtarlar: [y.anahtar], kisaAd: y.kisaAd, madde, puan, kosul, donem: y.donem ?? null };
+    // Kanıtı henüz görülmemiş kalem (ör. özet kitabı bulunmamış bildiri) toplamlara girmez; olası puanı ayrıca gösterilir
+    if (y.dogrulanmadi && puan > 0) { kalem.bekleyen = puan; kalem.puan = 0; kalem.not = `Kanıtı doğrulanınca ${puan} puan (şimdilik toplama katılmadı).`; }
     if (typeof ortak === 'string') ortaklar.set(ortak, kalem);
     if (!gruplar.has(no)) {
       const ad = no === null ? 'ÜAK maddesi yok' : Object.hasOwn(maddeAdlari, no) ? String(maddeAdlari[no]) : '';
       gruplar.set(no, { madde: no, ad, ham: 0, sayilan: 0, sinir: null, kalemler: [] });
     }
     const grup = gruplar.get(no);
-    grup.ham += puan;
+    grup.ham += kalem.puan;
     grup.kalemler.push(kalem);
+  }
+
+  // Ortak grupta yalnız künyesi ve rafı geçerli olan yayınlar eşiğe sayılır.
+  for (const [anahtar, kalem] of ortaklar) {
+    const enAz = esleme.ortakUak[anahtar].enAzKayit ?? 1;
+    if (!Number.isInteger(enAz) || enAz < 1) throw new Error(`ÜAK kayıt eşiği geçersiz: ${anahtar}`);
+    if (kalem.anahtarlar.length >= enAz) continue;
+    kalem.puan = 0;
+    kalem.not = `En az ${enAz} geçerli kayıt gerekli (${kalem.anahtarlar.length} kayıt var).`;
+  }
+  // Temkinli ortak grup (ör. tezle örtüşme riski): puanı toplama girmez, "bekliyor" olarak ayrıca gösterilir
+  for (const [anahtar, kalem] of ortaklar) {
+    const temkin = esleme.ortakUak[anahtar].temkinli;
+    if (!temkin || kalem.puan <= 0) continue;
+    kalem.bekleyen = kalem.puan; kalem.puan = 0;
+    kalem.not = `${String(temkin)} Kabul edilirse ${kalem.bekleyen} puan (şimdilik toplama katılmadı).`;
   }
 
   // Koşulsuz kalemler önce sayılır; koşullu puan sınırlar uygulandıktan sonra kalan tutardır.
   const maddeler = [...gruplar.values()].sort((a, b) => a.madde === null ? 1 : b.madde === null ? -1 : Number(a.madde) - Number(b.madde));
   const kalemler = maddeler.filter(g => g.madde !== null).flatMap(g => g.kalemler).sort((a, b) => Boolean(a.kosul) - Boolean(b.kosul));
+
+  // Toplantı kimliği verilmiş bildirilerde madde 3 ve 8 için ayrı ayrı en yüksek puanlı çalışma alınır.
+  const toplantilar = new Map(yayinlar.filter(y => y.toplanti).map(y => [y.anahtar, y.toplanti]));
+  const secilenler = new Map();
+  for (const kalem of kalemler) {
+    if (kalem.not || !['8-a', '8-b', '3-ı', '3-i'].includes(kalem.madde)) continue;
+    const toplanti = toplantilar.get(kalem.anahtarlar[0]);
+    if (!toplanti) continue;
+    const anahtar = JSON.stringify([kalem.madde.split('-')[0], toplanti]);
+    const onceki = secilenler.get(anahtar);
+    if (!onceki || kalem.puan > onceki.puan || (kalem.puan === onceki.puan && kalem.donem === 'sonra' && onceki.donem !== 'sonra')) secilenler.set(anahtar, kalem); // eşitte doktora sonrası seçilir
+    if (!onceki) continue;
+    const sayilmayan = secilenler.get(anahtar) === kalem ? onceki : kalem;
+    sayilmayan.puan = 0;
+    sayilmayan.not = `Aynı toplantıdan (${toplanti}) yalnız bir çalışma puanlanır.`;
+  }
+
   const sayilan = new Map(kalemler.map(k => [k, k.puan]));
   const kirp = (sinir, secilen) => {
     let kalan = sinir.enCok, kirpilan = 0;
@@ -154,10 +192,24 @@ function uakToplami(yayinlar, esleme) {
     kirp(s, kalemler.filter(k => k.madde.split('-')[0] === s.onEk));
   }
 
-  for (const grup of maddeler) grup.sayilan = grup.kalemler.reduce((t, k) => t + (sayilan.get(k) ?? 0), 0);
+  for (const grup of maddeler) { grup.ham = grup.kalemler.reduce((t, k) => t + k.puan, 0); grup.sayilan = grup.kalemler.reduce((t, k) => t + (sayilan.get(k) ?? 0), 0); }
   const toplam = maddeler.reduce((t, g) => t + g.sayilan, 0);
   const kosulluPuan = kalemler.reduce((t, k) => t + (k.kosul ? sayilan.get(k) : 0), 0);
-  return { toplam, maddeler, kosulluPuan, notlar };
+
+  // Doktora sonrası (ÜAK: 100 puanın en az 90'ı doktora unvanından sonra; madde 3 bu hesaba hiç girmez).
+  // Yalnız donem='sonra' kalemler; aynı alt grup ve madde sınırları bu alt kümeye ayrıca uygulanır.
+  const madde3Disi = k => k.madde.split('-')[0] !== '3';
+  const sonraKalemleri = kalemler.filter(k => madde3Disi(k) && k.donem === 'sonra');
+  const sonraPuan = new Map(sonraKalemleri.map(k => [k, k.puan]));
+  const sonraKirp = (enCok, secilen) => { let kalan = enCok; for (const k of secilen) { const y = Math.min(sonraPuan.get(k), kalan); sonraPuan.set(k, y); kalan -= y; } };
+  for (const s2 of sinirlar) if (Array.isArray(s2.maddeler)) sonraKirp(s2.enCok, sonraKalemleri.filter(k => s2.maddeler.includes(k.madde)));
+  for (const s2 of sinirlar) if (!Array.isArray(s2.maddeler)) sonraKirp(s2.enCok, sonraKalemleri.filter(k => k.madde.split('-')[0] === s2.onEk));
+  const sonrasi = [...sonraPuan.values()].reduce((t, p) => t + p, 0);
+  const donemsiz = kalemler.filter(k => madde3Disi(k) && k.puan > 0 && k.donem === null).length;
+  const karisik = kalemler.filter(k => madde3Disi(k) && k.puan > 0 && k.donem === 'karisik').length;
+  const bekleyenPuan = [...gruplar.values()].flatMap(g => g.kalemler).reduce((t, k) => t + (k.bekleyen ?? 0), 0);
+  if (kalemler.some(k => k.donem === 'karisik')) notlar.push('Dönemi karışık bir grup (öncesi ve sonrası birlikte) doktora sonrası hesabına katılmadı.');
+  return { toplam, maddeler, kosulluPuan, sonrasi, donemsiz, karisik, bekleyenPuan, notlar };
 }
 
 // Hata olursa son sağlam veri korunur (hata alanıyla); hiç yoksa boş raflar.
@@ -201,7 +253,7 @@ export function kitaplikVerisi() {
     const metin = x => x == null ? null : String(x);
     yayinlar.push({
       anahtar, raf: e.raf, bolum: metin(e.bolum), tez: metin(e.tez), kisaAd: metin(e.kisaAd) ?? b.title ?? anahtar, tur: metin(e.tur), rol: metin(e.rol),
-      oda: metin(e.oda), eklendi: metin(e.eklendi),
+      oda: metin(e.oda), eklendi: metin(e.eklendi), toplanti: metin(e.toplanti), donem: ['once', 'sonra'].includes(e.donem) ? e.donem : null, dogrulanmadi: e.dogrulanmadi === true,
       baslik: b.title ?? anahtar, yil: Number(b.year) || null, tarih: b.date ?? null, yazarlar, editorler,
       kunye: kunye(b), isbn: b.isbn ?? null, doi: b.doi ?? null, bag: guvenliBag(b.url) ?? (b.doi ? `https://doi.org/${encodeURI(b.doi)}` : null), not: b.note ?? null,
       kapak: surum > 0, kapakSurum: surum,
@@ -212,7 +264,7 @@ export function kitaplikVerisi() {
   yayinlar.sort((a, b) => (a.yil ?? 0) - (b.yil ?? 0) || String(a.tarih ?? '').localeCompare(String(b.tarih ?? '')) || a.kisaAd.localeCompare(b.kisaAd, 'tr'));
   let uakToplam = null;
   try { uakToplam = uakToplami(yayinlar, esleme); } catch (h) { console.error('kitaplık ÜAK toplamı:', h.message); }
-  onbellek = { raflar, yayinlar, eksik, bibVar: !!st1, puanlama: { baslik: String(KISI.puanlama?.baslik ?? ''), aciklama: String(KISI.puanlama?.aciklama ?? '') }, uakToplam };
+  onbellek = { raflar, yayinlar, eksik, bibVar: !!st1, puanlama: { baslik: String(KISI.puanlama?.baslik ?? ''), aciklama: String(KISI.puanlama?.aciklama ?? ''), toplamBaslik: String(KISI.puanlama?.toplamBaslik ?? '') }, uakToplam };
   imza = yeniImza;
   return onbellek;
 }

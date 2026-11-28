@@ -18,11 +18,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { topla, ornekYaz, gelenYolu, bellekAyarla, EVRELER, AGAC, durumEvresi } from './topla.mjs';
 import { bellekOlc } from './bellek.mjs';
-import { MAC, YEREL, atomikYaz, jsonOku, yerelYol } from './makine.mjs';
+import { MAC, ANA_BILGISAYAR, TEK_BILGISAYAR, TEK_KIP_UYARISI, YEREL, atomikYaz, jsonOku, yerelYol, ortakYazabilir } from './makine.mjs';
 import { vekilOnerisi } from './vekil.mjs';
 import { KISI } from './kisi.mjs';
 import { kitaplikVerisi, kapakYolu } from './kitaplik.mjs';
-import { devirTuru, devirDurumu, macNotuDus, macNotuGeriAl, macNotuYenidenGonder, gelenSatiriEkle } from './devir.mjs';
+import { devirTuru, devirDurumu, devirNotuKimligi, macNotuDus, macNotuGeriAl, macNotuYenidenGonder, gelenSatiriEkle } from './devir.mjs';
 
 const KOK = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.OFIS_PORT ?? 3737);
@@ -70,7 +70,7 @@ function odakYaz(odalar) {
 }
 // Akademik ağaç: bir çalışmanın evresini elle değiştir (yalnız 03 katındaki odalar). veri/agac.json
 function evreYaz(odaId, evre) {
-  if (MAC) return [409, { hata: "Evre yalnız Windows'taki Ofis'ten değiştirilir (veri/agac.json'u tek bilgisayar yazar)." }];
+  if (!ortakYazabilir()) return [409, { hata: TEK_BILGISAYAR ? TEK_KIP_UYARISI : "Evre yalnız Windows'taki Ofis'ten değiştirilir (veri/agac.json'u tek bilgisayar yazar)." }];
   const oda = eslemeOku().odalar.find(o => o.id === odaId && !o.gizli && o.kat === '03');
   if (!oda) return [404, { hata: 'Akademik katta böyle bir oda yok.' }];
   if (!EVRELER.includes(evre)) return [400, { hata: 'Geçersiz evre.' }];
@@ -162,10 +162,10 @@ async function dakikalik() {
   try {
     bellekAyarla(await bellekOlc()); // ~1 sn, arka planda (PowerShell / ps); ölçülemezse eski ölçüm kalır
     const v = topla();
-    // İki bilgisayar arası: özet yaz, Mac'te devir notu üret, Windows'ta gelenleri yöneticilere aktar (devir.mjs)
+    // Her kipte özet yaz; devir notlarını kip ve nabza göre işle (devir.mjs).
     try { devirTuru(v); } catch (h) { console.error('devir hatası:', h.message); }
     v.devir = devirGuvenli(); v.kisi = { ad: String(KISI.ad ?? '') };
-    if (MAC) try { const o = vekilOnerisi(v); v.vekilOnerisi = { ac: o.ac.map(x => ({ odaId: x.odaId, baslik: x.baslik, dk: x.dk })), cikar: o.cikar }; } catch (h) { console.error('vekil önerisi:', h.message); }
+    if (!ANA_BILGISAYAR) try { const o = vekilOnerisi(v); v.vekilOnerisi = { ac: o.ac.map(x => ({ odaId: x.odaId, baslik: x.baslik, dk: x.dk })), cikar: o.cikar }; } catch (h) { console.error('vekil önerisi:', h.message); }
     onbellek = JSON.stringify(v); zaman = Date.now();
     if (tur++ % 5 === 0) ornekYaz(v);
     bildirimKontrol(v);
@@ -234,17 +234,18 @@ function oturumAc(id) {
 function notDus(odaId, metin, kimlik) {
   const oda = eslemeOku().odalar.find(o => o.id === odaId && !o.gizli);
   if (!oda?.durumDosyasi) return [404, { hata: 'Oda bulunamadı.' }];
-  const temiz = String(metin ?? '').replace(/\s+/g, ' ').trim().slice(0, 1000);
+  const ham = String(metin ?? '');
+  const temiz = ham.replace(/\s+/g, ' ').trim().slice(0, 1000);
   if (!temiz) return [400, { hata: 'Not boş.' }];
-  // Mac gelen/ dosyalarına yazmaz: not, devir notu olarak paylaşıma bırakılır; Windows Ofis yöneticiye aktarır.
-  if (MAC) { onbellek = null; return macNotuDus(oda, temiz, kimlik); }
+  // Ortak dosyaya yazma izni yoksa not paylaşıma bırakılır.
   const sonuc = gelenSatiriEkle(oda, temiz);
   onbellek = null; // bir sonraki istekte yeni not görünsün
-  return [200, { tamam: true, ...sonuc }];
+  return sonuc ? [200, { tamam: true, ...sonuc }] : macNotuDus(oda, temiz, kimlik, ham);
 }
 // Yanlış düşülen notu geri al: yalnız o odanın dosyasındaki, henüz okunmamış ([ ]) birebir aynı son satır silinir.
 function notGeriAl(odaId, satir) {
-  if (MAC) { onbellek = null; return macNotuGeriAl(odaId, satir); }
+  if (!ANA_BILGISAYAR || (TEK_BILGISAYAR && devirNotuKimligi(satir))) { onbellek = null; return macNotuGeriAl(odaId, satir); }
+  if (!ortakYazabilir()) return [409, { hata: TEK_KIP_UYARISI }];
   const oda = eslemeOku().odalar.find(o => o.id === odaId && !o.gizli);
   if (!oda?.durumDosyasi || !/^- \[ \] \d{4}-\d\d-\d\d \d\d:\d\d · /.test(String(satir ?? ''))) return [400, { hata: 'Geri alınamadı.' }];
   const dosya = path.join(KOK, gelenYolu(oda.durumDosyasi));
@@ -279,7 +280,7 @@ async function isle(istek, yanit) {
   }
   const UCLAR = { '/ac': g => klasorAc(g.klasor), '/oturum': g => oturumAc(g.id), '/not': g => notDus(g.oda, g.metin, g.kimlik),
     '/not-geri': g => notGeriAl(g.oda, g.satir), '/soru': g => soruDurumu(g), '/odak': g => odakYaz(g.odalar), '/evre': g => evreYaz(g.oda, g.evre),
-    '/devir-yeniden': g => MAC ? (onbellek = null, macNotuYenidenGonder(g.id)) : [404, { hata: "Yalnız Mac'te." }] };
+    '/devir-yeniden': g => (!ANA_BILGISAYAR || TEK_BILGISAYAR) ? (onbellek = null, macNotuYenidenGonder(g.id)) : [404, { hata: "Devir notları yalnız acil durum bilgisayarından yeniden gönderilir." }] };
   if (Object.hasOwn(UCLAR, url.pathname)) {
     if (!guvenliIstek(istek)) return cevap(yanit, 403, { hata: 'Yalnız panonun kendi sayfasından.' });
     try {

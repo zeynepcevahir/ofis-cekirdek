@@ -21,7 +21,8 @@
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import path from 'node:path';
-import { KOK, MAC, MAKINE, KARSI, MAKINE_ADI, YEREL, PAYLASIM, atomikYaz, jsonOku, kisaYol } from './makine.mjs';
+import { KOK, MAC, TEK_BILGISAYAR, OZET_NABIZ, TEK_KIP_UYARISI, MAKINE, KARSI, MAKINE_ADI, YEREL, PAYLASIM,
+  atomikYaz, jsonOku, kisaYol, karsiOzeti, ortakYazabilir, tekKipAskida } from './makine.mjs';
 import { gelenYolu, kayitlar, sonArsivlenenler, kuyrukSatirlari, insanMi, kisalt } from './topla.mjs';
 
 const DK = 60 * 1000, GUN = 24 * 60 * DK;
@@ -32,7 +33,6 @@ const YOK_TUR = 3;                 // satır/dosya bu kadar tur üst üste yoksa
 const SAKLA = 30 * GUN;            // sonuçlanmış notlar bu kadar sonra budanır (klasör ve kayıt büyümesin)
 const DURUMLAR = new Set(['bekliyor', 'aktarildi', 'islendi', 'silindi', 'iptal', 'iptal-istendi', 'oda-yok']);
 const OZET_ARALIK = 5 * DK;        // özet değişince en çok bu sıklıkta yazılır
-const OZET_NABIZ = 30 * DK;        // değişmese de bu sıklıkta yazılır (öbür bilgisayar "açık mı" bilsin)
 const DEVIR_KLASOR = m => path.join(PAYLASIM, 'devir', m);
 const IPTAL_KLASOR = m => path.join(PAYLASIM, 'iptal', m);
 const ISLENEN = m => path.join(PAYLASIM, 'islenen', `${m}.json`);
@@ -49,11 +49,34 @@ const esleme = () => { const e = jsonOku(path.join(KOK, 'odalar.json'), null);
   return { odalar: Array.isArray(e?.odalar) ? e.odalar.filter(o => o && typeof o.id === 'string' && (o.durumDosyasi == null || typeof o.durumDosyasi === 'string')) : [] }; };
 const dizi = (x, n) => Array.isArray(x) ? x.filter(e => typeof e === 'string' && e.trim()).map(e => kisalt(e, n)) : [];
 const metin = (x, n) => typeof x === 'string' && x.trim() ? kisalt(x, n) : null;
+const KOD_VE_KACIS = /^[ \t]*(?<cit>`{3,}|~{3,})[^\r\n]*\r?\n(?<blok>[\s\S]*?)^[ \t]*\k<cit>[ \t]*$|\0|(?<!`)(?<ayrac>`+)(?!`)(?<kod>[^\r\n]+?)(?<!`)\k<ayrac>(?!`)|\\(?<isaret>[!-/:-@[-`{-~])/gm;
 
-// --- gelen/<oda>.md'ye satır ekleme (yalnız Windows; panodaki "Yönetici'ye not" da bunu kullanır) ---
+function devirOnizleme(ozet, sinir = 120) {
+  if (typeof ozet !== 'string' || !ozet.trim()) return null;
+  // Kaçışlar ve kod içindeki noktalama, Markdown işaretleri ayıklanırken korunsun.
+  const parcalar = [];
+  const duz = ozet
+    .replace(KOD_VE_KACIS, (eslesen, ...alanlar) => {
+      const { blok, kod, isaret } = alanlar.at(-1);
+      return `\0${parcalar.push(blok ?? kod ?? isaret ?? eslesen) - 1}\0`;
+    })
+    .replace(/^[ \t]*(?:`{3,}|~{3,}).*$/gm, '')
+    .replace(/!?\[([^\]\r\n]+)\]\((?:[^()\r\n]|\([^()\r\n]*\))*\)/g, '$1')
+    .replace(/^[ \t]*#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/gm, '$1')
+    .replace(/^[ \t]*(?:[-+*]|\d+[.)])[ \t]+(?:\[[ xX]\][ \t]+)?/gm, '')
+    .replace(/(\*\*\*|___|\*\*|__)(?=\S)([^\r\n]+?)\1(?![*_])/g, '$2')
+    .replace(/(?<![\p{L}\p{N}_])([*_])(?=\S)([^\r\n]+?)\1(?![\p{L}\p{N}_])/gu, '$2')
+    // Eski özetler Markdown temizlenmeden kısaltılmış olabilir.
+    .replace(/(?:!?\[([^\]\r\n]+)\]\([^\r\n]*|(?<![\p{L}\p{N}_])(?:\*+|_+|`+)(?=\S)([^\r\n]*))…$/u, '$1$2…')
+    .replace(/\0(\d+)\0/g, (_, i) => parcalar[i]);
+  return metin(duz, sinir);
+}
+const notOnizleme = j => Object.hasOwn(j, 'onizleme') ? metin(j.onizleme, 120) : devirOnizleme(j.ozet);
+
+// --- gelen/<oda>.md'ye satır ekleme (ana bilgisayar; panodaki "Yönetici'ye not" da bunu kullanır) ---
 const gelenGoreli = durumDosyasi => gelenYolu(durumDosyasi).replace(/\\/g, '/'); // Windows'ta da "gelen/x.md" (kayıtta tek biçim)
 export function gelenSatiriEkle(oda, temiz, etiketMetni = null) {
-  if (MAC) throw new Error('Mac gelen/ dosyalarına yazmaz.');
+  if (!ortakYazabilir()) return null;
   // Metne yapıştırılmış sistem etiketleri ayıklanır (eşleme yalnız sistemin eklediği son etikete bakar)
   temiz = String(temiz).replace(/‹devir:[0-9a-f]*›/g, '').replace(/\s+/g, ' ').trim() + (etiketMetni ? ` ${etiketMetni}` : '');
   const goreli = gelenGoreli(oda.durumDosyasi);
@@ -84,27 +107,37 @@ function notYaz(not, yayin) {
 }
 const yayinOku = () => { const y = jsonOku(YAYIN, null); return y && typeof y === 'object' && y.oturumlar && typeof y.oturumlar === 'object' ? y : null; };
 
-// Mac panosundan "Yönetici'ye not": gelen/ yerine devir notu olarak bırakılır.
-export function macNotuDus(oda, temiz, istekKimligi = null) {
+// Acil durum bilgisayarında veya tek kip askıdayken panodaki not paylaşıma bırakılır.
+const devirHedefi = TEK_BILGISAYAR ? 'devir notu (ana bilgisayar aktarır)' : "Windows'taki yöneticiye (Windows Ofis aktarır)";
+const devirCevabi = satir => [200, { tamam: true, dosya: devirHedefi, satir, devir: true, tekKip: TEK_BILGISAYAR }];
+export const devirNotuKimligi = id => typeof id === 'string' && KIMLIK.test(id);
+const devirOnaylari = makine => jsonOku(ISLENEN(makine), {})?.devirler ?? {};
+const sonucDurumu = durum => ['aktarildi', 'islendi', 'silindi', 'iptal'].includes(durum);
+function gidenNotDurumu(id, karsi, kendi) {
+  return sonucDurumu(kendi[id]) ? kendi[id] : karsi[id] ?? kendi[id];
+}
+const gidenOnayi = id => gidenNotDurumu(id, devirOnaylari(KARSI), TEK_BILGISAYAR ? devirOnaylari(MAKINE) : {});
+export function macNotuDus(oda, temiz, istekKimligi = null, ham = temiz) {
   // Yanıt tarayıcıya ulaşmadıysa form yeniden gönderilir: aynı istek kimliği gelirse yeni not yazılmaz
   const ik = typeof istekKimligi === 'string' && /^[0-9a-f-]{36}$/.test(istekKimligi) ? istekKimligi : null;
   if (ik) { const var_ = dosyalar(DEVIR_KLASOR(MAKINE)).slice(-50).map(f => jsonOku(f)).find(j => j?.istekKimligi === ik && j.oda === oda.id && j.ozet === temiz);
-    if (var_) return [200, { tamam: true, dosya: "Windows'taki yöneticiye (Windows Ofis aktarır)", satir: var_.id }]; }
+    if (var_) return devirCevabi(var_.id); }
   const yayin = yayinOku() ?? { seq: 0, oturumlar: {} };
   const tam = notYaz({ tur: 'not', oda: oda.id, odaAd: oda.ad, oturum: BOS_OTURUM, mesaj: crypto.randomUUID(),
-    baslik: 'Panodan not', zaman: new Date().toISOString(), ozet: temiz, bilincli: true, istekler: [], dosyalar: [], soru: null, ...(ik ? { istekKimligi: ik } : {}) }, yayin);
+    baslik: 'Panodan not', zaman: new Date().toISOString(), ozet: temiz, onizleme: devirOnizleme(ham), bilincli: true, istekler: [], dosyalar: [], soru: null,
+    ...(TEK_BILGISAYAR ? { tekKip: true } : {}), ...(ik ? { istekKimligi: ik } : {}) }, yayin);
   // Not paylaşıma yazıldıysa iş tamamdır; yerel sıra kaydı yazılamasa da (sıra klasörden de bulunur) hata dönülmez,
   // yoksa kullanıcı yeniden gönderir ve not iki kez gider.
   try { atomikYaz(YAYIN, JSON.stringify(yayin, null, 2)); } catch (h) { console.error('yerel sıra kaydı yazılamadı:', h.message); }
-  return [200, { tamam: true, dosya: "Windows'taki yöneticiye (Windows Ofis aktarır)", satir: tam.id }];
+  return devirCevabi(tam.id);
 }
 // Geri al: not silinmez (Windows o an aktarıyor olabilir); iptal isteği bırakılır, Windows uygular.
 export function macNotuGeriAl(odaId, id) {
   if (!KIMLIK.test(String(id ?? ''))) return [400, { hata: 'Geri alınamadı.' }];
   const not = dosyalar(DEVIR_KLASOR(MAKINE)).map(f => jsonOku(f)).find(j => j?.id === id && j.oda === odaId);
   if (!not) return [404, { hata: 'Not bulunamadı.' }];
-  if (Date.now() - (Date.parse(not.yazildi) || 0) > GERI_AL_SURE || ['aktarildi', 'islendi', 'silindi'].includes(jsonOku(ISLENEN(KARSI), {})?.devirler?.[id]))
-    return [409, { hata: "Süre geçti; not Windows'taki yöneticiye gidiyor." }];
+  if (Date.now() - (Date.parse(not.yazildi) || 0) > GERI_AL_SURE || ['aktarildi', 'islendi', 'silindi'].includes(gidenOnayi(id)))
+    return [409, { hata: TEK_BILGISAYAR ? 'Süre geçti; devir notu yöneticiye gidiyor.' : "Süre geçti; not Windows'taki yöneticiye gidiyor." }];
   atomikYaz(path.join(IPTAL_KLASOR(MAKINE), `${ozetle(id)}.json`), JSON.stringify({ id, t: new Date().toISOString() }));
   return [200, { tamam: true, iptal: true }];
 }
@@ -112,7 +145,7 @@ export function macNotuGeriAl(odaId, id) {
 // "Silindi" görünen notu (yönetici görmemiş olabilir) yeniden gönder: aynı içerikle yeni bir not yazılır.
 export function macNotuYenidenGonder(id) {
   if (!KIMLIK.test(String(id ?? ''))) return [400, { hata: 'Geçersiz not.' }];
-  if (jsonOku(ISLENEN(KARSI), {})?.devirler?.[id] !== 'silindi') return [409, { hata: 'Yalnız "silindi" görünen not yeniden gönderilir.' }];
+  if (gidenOnayi(id) !== 'silindi') return [409, { hata: 'Yalnız "silindi" görünen not yeniden gönderilir.' }];
   const j = dosyalar(DEVIR_KLASOR(MAKINE)).map(f => jsonOku(f)).find(x => x?.id === id);
   if (!j) return [404, { hata: 'Not bulunamadı.' }];
   const yayin = yayinOku() ?? { seq: 0, oturumlar: {} };
@@ -187,7 +220,8 @@ function ozetYaz(v, simdi) {
     ozetSon = { t: Date.parse(j?.guncellendi ?? 0) || 0, icerik: JSON.stringify(j?.odalar ?? null) };
   }
   const gecen = simdi - ozetSon.t;
-  if (icerik === ozetSon.icerik ? gecen < OZET_NABIZ : gecen < OZET_ARALIK) return;
+  // Dakikalık turun ve OneDrive eşitlemesinin gecikmesi, nabzı 30 dk dolmadan yenilemek için pay bırakır.
+  if (icerik === ozetSon.icerik ? gecen < OZET_NABIZ - 2 * DK : gecen < OZET_ARALIK) return;
   atomikYaz(dosya, JSON.stringify({ makine: MAKINE, guncellendi: new Date(simdi).toISOString(), odalar }, null, 2));
   ozetSon = { t: simdi, icerik };
 }
@@ -236,17 +270,17 @@ function taslakCikar(yeni, tumu = yeni) {
     const y = /^(Edit|Write|NotebookEdit|MultiEdit)$/.test(b.name) ? b.input?.file_path ?? b.input?.notebook_path : null;
     if (typeof y === 'string') { const k = kisaYol(y); if (!degisen.includes(k)) degisen.push(k); }
   }
-  let ozet = null, bilincli = false;
+  let hamOzet = null, ozetSiniri = 600, bilincli = false;
   for (const j of yeni.slice().reverse()) { // önce bilinçli devir notu (en sonuncusu)
     if (j.type !== 'assistant') continue;
     const t = metinler(j).find(x => DEVIR_BASLIK.test(x));
-    if (t) { ozet = kisalt(t.slice(t.search(DEVIR_BASLIK)).replace(DEVIR_BASLIK, ''), 600); bilincli = true; break; }
+    if (t) { hamOzet = t.slice(t.search(DEVIR_BASLIK)).replace(DEVIR_BASLIK, ''); bilincli = true; break; }
   }
-  if (!ozet) for (const j of yeni.slice().reverse()) { // yoksa son "sonraki adım" özeti
+  if (!hamOzet?.trim()) for (const j of yeni.slice().reverse()) { // yoksa son "sonraki adım" özeti
     const w = araclar(j).find(b => BITIREN(b) && typeof b.input?.recap === 'string' && !basarisiz.has(b.id));
-    if (w) { ozet = kisalt(w.input.recap, 400); break; }
+    if (w) { hamOzet = w.input.recap; ozetSiniri = 400; break; }
   }
-  if (!ozet) { const son = yeni.filter(j => j.type === 'assistant').flatMap(metinler).at(-1); ozet = son ? kisalt(son, 300) : null; }
+  if (!hamOzet?.trim()) { hamOzet = yeni.filter(j => j.type === 'assistant').flatMap(metinler).at(-1) || null; ozetSiniri = 300; }
   // Bekleyen soru: son insan mesajından sonraki son soru kutusu ya da "sonraki adım" sorusu (cevaplanmış eski sorular sayılmaz)
   let soru = null;
   const sonInsan = yeni.findLastIndex(insanMiD);
@@ -255,7 +289,9 @@ function taslakCikar(yeni, tumu = yeni) {
     const b = araclar(j).find(x => (BITIREN(x) && typeof x.input?.ask === 'string' && !basarisiz.has(x.id)) || (x.name === 'AskUserQuestion' && !cevaplanan.has(x.id)));
     if (b) { soru = kisalt(b.name === 'AskUserQuestion' ? b.input?.questions?.[0]?.question ?? 'bir soru soruyor' : b.input.ask, 200); break; }
   }
-  return { istekler, dosyalar: degisen.slice(-12), ozet, bilincli, soru };
+  // Pano önizlemesi ham metinden çıkar; yöneticinin notundaki Markdown korunur.
+  return { istekler, dosyalar: degisen.slice(-12), ozet: hamOzet ? kisalt(hamOzet, ozetSiniri) : null,
+    onizleme: devirOnizleme(hamOzet), bilincli, soru };
 }
 const bitmemis = new Map(); // oturum → turu bitmemiş görülen kayıt boyutu (yarım kalmış oturum dakikada bir yeniden okunmasın)
 function macDevirUret(v, simdi) {
@@ -322,8 +358,8 @@ function macDevirUret(v, simdi) {
 
 // --- 3. Windows: Mac notlarını yöneticilere aktar ---
 // Paylaşımdan gelen dosya güvenilmez sayılır: alanlar tek tek denetlenir, biçimi bozuk not yalnız kendisi atlanır.
-function notuDenetle(j) {
-  if (!j || typeof j !== 'object' || !KIMLIK.test(j.id ?? '') || j.makine !== KARSI || typeof j.oda !== 'string') return null;
+function notuDenetle(j, kaynak = KARSI) {
+  if (!j || typeof j !== 'object' || !devirNotuKimligi(j.id) || !j.id.startsWith(`${kaynak}:`) || j.makine !== kaynak || typeof j.oda !== 'string') return null;
   const tur = j.tur === 'not' ? 'not' : 'devir';
   return { id: j.id, oturum: typeof j.oturum === 'string' ? j.oturum : '', oda: j.oda, tur, baslik: metin(j.baslik, 80) ?? '(adsız)', odaAd: metin(j.odaAd, 80), vekil: j.vekil === true, bilincli: j.bilincli === true,
     ozet: tur === 'not' ? (typeof j.ozet === 'string' ? j.ozet.replace(/\s+/g, ' ').trim().slice(0, 1000) : '') : metin(j.ozet, 600),
@@ -340,7 +376,7 @@ function birlestir(grup) {
 }
 function satirMetni(j) {
   return [
-    j.tur === 'not' ? `💻 Mac'ten not: ${j.ozet}` : `💻 Mac'te çalışıldı (${j.vekil ? '🛟 ' : ''}${j.baslik}${j.turSayisi > 1 ? `, ${j.turSayisi} tur` : ''}${j.bilincli ? ', devir notu' : ''}): ${j.ozet ?? '(özet yok)'}`,
+    j.tur === 'not' ? `💻 ${j.id.startsWith('windows:') ? "Windows'tan" : "Mac'ten"} not: ${j.ozet}` : `💻 Mac'te çalışıldı (${j.vekil ? '🛟 ' : ''}${j.baslik}${j.turSayisi > 1 ? `, ${j.turSayisi} tur` : ''}${j.bilincli ? ', devir notu' : ''}): ${j.ozet ?? '(özet yok)'}`,
     j.soru ? `bekleyen soru: ${j.soru}` : null,
     j.istekler.length ? `istek: ${j.istekler.join(' / ')}` : null,
     j.dosyalar.length ? `değişen: ${j.dosyalar.map(d => path.basename(d)).join(', ')}` : null,
@@ -372,20 +408,30 @@ function alinanOku() {
   }
   try { const j = JSON.parse(ham); return j && typeof j === 'object' && !Array.isArray(j) ? j : null; } catch { return null; }
 }
-function windowsDevirAl() {
+function devirAl() {
+  // İki kipinde Windows her zamanki gibi Mac notlarını alır. Askıda bırakılmış panodaki notları yazabilen ana bilgisayar alır.
+  const adaylar = [];
+  for (const kaynak of [KARSI, MAKINE]) for (const f of dosyalar(DEVIR_KLASOR(kaynak))) {
+    const ham = jsonOku(f);
+    if ((TEK_BILGISAYAR || kaynak === MAKINE) && (ham?.tekKip !== true || ham.tur !== 'not')) continue;
+    adaylar.push({ f, ham, kaynak });
+  }
+  if (TEK_BILGISAYAR && !adaylar.length) return;
   const alinan = alinanOku();
   if (!alinan) { console.error('devir-alinan.json bozuk: aktarım durduruldu (yeniden teslim olmasın). Dosyayı onarın ya da silin.'); return; }
   let degisti = !fs.existsSync(ALINAN); // geri kurulan kayıt diske yazılsın
   const kaydet = () => atomikYaz(ALINAN, JSON.stringify(alinan, null, 2));
   const odalar = esleme().odalar ?? [];
-  const iptal = iptaller(KARSI);
+  const iptal = new Set([...iptaller(KARSI), ...iptaller(MAKINE)]);
+  const karsiOnay = devirOnaylari(KARSI);
   const simdi = Date.now();
   const teslim = [];
   // Birleştirilmiş satırın temsilcisi: kesinti sonrası uzlaştırmada grubun herhangi bir notu temsilcinin etiketiyle bulunur
-  for (const f of dosyalar(DEVIR_KLASOR(KARSI))) {
+  for (const { f, ham, kaynak } of adaylar) {
     try {
-      const j = notuDenetle(jsonOku(f)); // yarım eşitlenmiş ya da bozuk: bu tur atlanır, sonra yeniden denenir
+      const j = notuDenetle(ham, kaynak); // yarım eşitlenmiş ya da bozuk: bu tur atlanır, sonra yeniden denenir
       if (!j) continue;
+      if (ham.tekKip === true && sonucDurumu(karsiOnay[j.id])) continue; // öbür ana bilgisayar daha önce teslim etmiş olabilir
       const a = alinan[j.id];
       const uzlastir = a?.geriKuruldu && !a.dosya && a.durum === 'aktarildi'; // dosyası bilinmeyen geri kurulmuş kayıt
       if (a && !uzlastir && !['oda-yok', 'bekliyor'].includes(a.durum)) continue;
@@ -398,7 +444,7 @@ function windowsDevirAl() {
       const goreli = gelenGoreli(oda.durumDosyasi);
       const mevcut = satirlarOku(goreli);
       if (mevcut === null) continue; // okunamadı: sonra
-      const kayit = { durum: 'aktarildi', oda: oda.id, odaAd: oda.ad, dosya: goreli, t: simdi, ozet: kisalt(j.ozet ?? '', 120), zaman: j.zaman, kaynak: path.basename(f) };
+      const kayit = { durum: 'aktarildi', oda: oda.id, odaAd: oda.ad, dosya: goreli, t: simdi, onizleme: notOnizleme(ham), zaman: j.zaman, kaynak: path.basename(f) };
       // Kesintiden sonra: satır zaten eklenmişse (kayıt yazılamamıştı) yalnız kayda geçirilir, iptal artık uygulanmaz.
       if (etiketliSatir(mevcut, j.id) >= 0) { alinan[j.id] = kayit; kaydet(); degisti = true; continue; }
       if (uzlastir) { alinan[j.id] = kayit; degisti = true; continue; } // aktarılmıştı, satır şimdi yok: olağan yokluk sayacına bırakılır
@@ -417,7 +463,7 @@ function windowsDevirAl() {
   for (const grup of gruplar.values()) {
     try {
       const temsil = grup.at(-1).j.id;
-      gelenSatiriEkle(grup[0].oda, satirMetni(birlestir(grup.map(x => x.j))), etiket(temsil));
+      if (!gelenSatiriEkle(grup[0].oda, satirMetni(birlestir(grup.map(x => x.j))), etiket(temsil))) break;
       for (const x of grup) alinan[x.j.id] = { ...x.kayit, ...(x.j.id !== temsil ? { temsil } : {}) };
       kaydet(); degisti = true;
     } catch (h) { console.error('devir notu aktarılamadı:', grup.at(-1).j.id, h.message); }
@@ -476,7 +522,7 @@ function buda(simdi) {
     let degisti = false;
     // Kaynak iki ayrı budama gününde (en az 1 gün arayla) yoksa silinir; bir kez eksik görünen liste kaydı sildirmez.
     for (const [id, a] of Object.entries(alinan)) {
-      if (!a?.kaynak || simdi - (a.t || 0) <= SAKLA || !['islendi', 'iptal'].includes(a.durum)) continue;
+      if (!id.startsWith(`${KARSI}:`) || !a?.kaynak || simdi - (a.t || 0) <= SAKLA || !['islendi', 'iptal'].includes(a.durum)) continue;
       if (kaynak.has(a.kaynak)) { if (a.kaynakYok) { delete a.kaynakYok; degisti = true; } continue; }
       if (!a.kaynakYok) { a.kaynakYok = simdi; degisti = true; }
       else if (simdi - a.kaynakYok >= GUN - DK) { delete alinan[id]; degisti = true; }
@@ -488,37 +534,42 @@ function buda(simdi) {
 export function devirTuru(v) {
   const simdi = Date.now();
   try { ozetYaz(v, simdi); } catch (h) { console.error('özet yazılamadı:', h.message); }
-  if (MAC) macDevirUret(v, simdi); else windowsDevirAl();
+  if (TEK_BILGISAYAR) { if (ortakYazabilir()) devirAl(); return; }
+  if (MAC) macDevirUret(v, simdi); else devirAl();
   if (!MAC) try { yoneticiOzetleri(v, simdi); } catch (h) { console.error('yönetici özeti yazılamadı:', h.message); }
   try { buda(simdi); } catch (h) { console.error('budama hatası:', h.message); }
 }
 
 // Panoya: öbür bilgisayarın son çalışmaları ve son devir notları. Paylaşımdaki dosyalar güvenilmez: biçim denetlenir.
 export function devirDurumu() {
-  const k = jsonOku(path.join(PAYLASIM, `${KARSI}.json`), null);
+  const k = karsiOzeti();
+  const askida = tekKipAskida(k);
   const karsiOdalar = Array.isArray(k?.odalar) ? k.odalar.filter(o => o && typeof o.id === 'string' && Number.isFinite(o.son)).slice(0, 12)
     .map(o => ({ id: o.id, ad: metin(o.ad, 80) ?? o.id, son: o.son, calisan: Number(o.calisan) || 0, vekil: o.vekil === true, sonBaslik: metin(o.sonBaslik, 80) })) : [];
   const guncellendi = typeof k?.guncellendi === 'string' && !Number.isNaN(Date.parse(k.guncellendi)) ? k.guncellendi : null;
   let notlar;
-  if (MAC) {
-    const d = jsonOku(ISLENEN(KARSI), {})?.devirler;
-    const durum = d && typeof d === 'object' ? d : {};
+  if (MAC || TEK_BILGISAYAR) {
+    const karsi = devirOnaylari(KARSI), kendi = TEK_BILGISAYAR ? devirOnaylari(MAKINE) : {};
+    const durum = id => gidenNotDurumu(id, karsi, kendi);
     const iptal = iptaller(MAKINE);
     // Son 10 not; "silindi" görünenler daha eski olsa da listede kalır (yeniden gönderilebilsinler)
-    const tum = dosyalar(DEVIR_KLASOR(MAKINE));
-    const sec = new Set(tum.slice(-10));
-    for (const f of tum.slice(0, -10)) { const j = jsonOku(f); if (j && durum[j.id] === 'silindi') sec.add(f); }
-    notlar = [...sec].sort().reverse().map(f => jsonOku(f)).filter(j => j && KIMLIK.test(j.id ?? ''))
-      .map(j => ({ id: j.id, oda: String(j.oda), odaAd: metin(j.odaAd, 80), tur: j.tur, zaman: j.zaman, ozet: metin(j.ozet, 120),
-        durum: DURUMLAR.has(durum[j.id]) ? durum[j.id] : iptal.has(j.id) ? 'iptal-istendi' : 'bekliyor' }));
+    const tum = dosyalar(DEVIR_KLASOR(MAKINE)).reverse().map(f => jsonOku(f))
+      .filter(j => devirNotuKimligi(j?.id) && (!TEK_BILGISAYAR || j.tekKip === true));
+    notlar = tum.filter((j, i) => i < 10 || durum(j.id) === 'silindi').map(j => {
+      const onay = durum(j.id);
+      return { id: j.id, oda: String(j.oda), odaAd: metin(j.odaAd, 80), tur: j.tur, zaman: j.zaman, ozet: notOnizleme(j),
+        durum: DURUMLAR.has(onay) ? onay : iptal.has(j.id) ? 'iptal-istendi' : 'bekliyor' };
+    });
   } else {
     const a = jsonOku(ALINAN, {});
     notlar = Object.entries(a && typeof a === 'object' ? a : {}).filter(([, x]) => x?.oda).sort((x, y) => y[1].t - x[1].t).slice(0, 10)
-      .map(([id, x]) => ({ id, oda: x.oda, odaAd: x.odaAd, zaman: x.zaman, ozet: x.ozet, durum: DURUMLAR.has(x.durum) ? x.durum : 'bekliyor' }));
+      .map(([id, x]) => ({ id, oda: x.oda, odaAd: x.odaAd, zaman: x.zaman, ozet: notOnizleme(x), durum: DURUMLAR.has(x.durum) ? x.durum : 'bekliyor' }));
   }
+  if (TEK_BILGISAYAR && !askida && !notlar.length) return null;
   return { makine: MAKINE, makineAdi: MAKINE_ADI[MAKINE], karsiAdi: MAKINE_ADI[KARSI],
-    karsi: guncellendi ? { guncellendi, odalar: karsiOdalar } : null, notlar };
+    karsi: guncellendi && (!TEK_BILGISAYAR || askida) ? { guncellendi, odalar: karsiOdalar } : null, notlar,
+    ...(TEK_BILGISAYAR ? { tekKip: true, uyari: askida ? TEK_KIP_UYARISI : null } : {}) };
 }
 
 // Testler için (araclar/devir-testi.mjs)
-export const _test = { turBitti, taslakCikar, notuDenetle, satirMetni, etiket, yoneticiOzetleri };
+export const _test = { turBitti, taslakCikar, notuDenetle, satirMetni, etiket, yoneticiOzetleri, devirOnizleme };

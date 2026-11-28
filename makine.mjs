@@ -1,6 +1,6 @@
-// Ofis · hangi bilgisayardayız? (Windows ana bilgisayar, Mac acil durum bilgisayarı)
+// Ofis · hangi bilgisayardayız? (iki bilgisayar kipinde Windows ana, Mac acil durum bilgisayarı)
 // Ofis klasörü OneDrive'da, iki bilgisayarda aynıdır. Çakışma kopyası doğmasın diye kural: her dosyayı tek bilgisayar yazar.
-//   Ortak (OneDrive):   kod, arayuz/, odalar.json, durum/, agac/, gelen/ (yalnız Windows yazar), kota.json, veri/agac.json (yalnız Windows)
+//   Ortak (OneDrive):   kod, arayuz/, odalar.json, durum/, agac/, gelen/, kota.json, veri/agac.json (yazan taraf ana bilgisayar)
 //   Makineye özgü:      ayarlar.json, veri/gecmis.jsonl, veri/bildirilen.json, devir kayıtları → YEREL
 //                       Windows'ta YEREL = Ofis klasörünün kendisi (eskisi gibi, hiçbir şey taşınmadı);
 //                       Mac'te ~/Library/Application Support/Ofis (OneDrive dışında).
@@ -12,15 +12,29 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { KISI } from './kisi.mjs';
 
 export const KOK = path.dirname(fileURLToPath(import.meta.url));
-export const MAKINE = ['windows', 'mac'].includes(process.env.OFIS_MAKINE) ? process.env.OFIS_MAKINE
-  : process.platform === 'darwin' ? 'mac' : 'windows';
+const MAKINE_AYARI = ['windows', 'mac'].includes(process.env.OFIS_MAKINE) ? process.env.OFIS_MAKINE : null;
+export const MAKINE = MAKINE_AYARI ?? (process.platform === 'darwin' ? 'mac' : 'windows');
 export const MAC = MAKINE === 'mac';
+// Tek bilgisayarda yollar işletim sistemine göre kalır. OFIS_MAKINE verilirse seçilen iki bilgisayar rolü kullanılır.
+export const TEK_BILGISAYAR = MAKINE_AYARI === null && KISI.bilgisayarlar === 'tek';
+export const ANA_BILGISAYAR = TEK_BILGISAYAR || !MAC;
 export const KARSI = MAC ? 'windows' : 'mac';
 export const MAKINE_ADI = { windows: 'Windows', mac: 'Mac' };
 export const YEREL = process.env.OFIS_YEREL ?? (MAC ? path.join(os.homedir(), 'Library', 'Application Support', 'Ofis') : KOK);
 export const PAYLASIM = process.env.OFIS_PAYLASIM ?? path.join(KOK, 'paylasim');
+export const OZET_NABIZ = 30 * 60 * 1000; // özet değişmese de bu aralıkta yenilenir (devir.mjs)
+export const TEK_KIP_UYARISI = 'Öbür bilgisayar da açık; tek bilgisayar kipi bu sırada devre dışı';
+export const karsiOzeti = () => jsonOku(path.join(PAYLASIM, `${KARSI}.json`));
+export function tekKipAskida(ozet) {
+  if (!TEK_BILGISAYAR) return false;
+  const t = (ozet === undefined ? karsiOzeti() : ozet)?.guncellendi;
+  return typeof t === 'string' && Date.now() - Date.parse(t) <= OZET_NABIZ;
+}
+// Nabız her yazma öncesi diskten okunur; sunucu çalışırken öbür bilgisayar açılabilir.
+export const ortakYazabilir = () => ANA_BILGISAYAR && !tekKipAskida();
 
 // OneDrive kökü: KOK = <OneDrive>/<masaüstü>/<kat klasörü>/Ofis
 const ONEDRIVE_KOK = path.resolve(KOK, '..', '..', '..');

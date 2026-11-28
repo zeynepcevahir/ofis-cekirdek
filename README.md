@@ -12,22 +12,34 @@ Claude Code oturumlarını bir **ofis binası** gibi gösteren yerel pano. Claud
 
 En kolayı: [`KURULUM.md`](KURULUM.md) dosyasının içeriğini kendi Claude Code oturumunuza verin; Claude sizin için kurar.
 
-Elle denemek için:
+Elle denemek için iki seçenek var:
+
+- **Git ile:** `git clone https://github.com/zeynepcevahir/ofis-cekirdek ofis` çalıştırın ve `cd ofis` ile klasöre girin.
+- **Git yoksa:** GitHub'da `https://github.com/zeynepcevahir/ofis-cekirdek` sayfasında **Code → Download ZIP** ile indirin, ZIP'i açın ve çıkan klasöre girin. Güncellemek için ZIP'i yeniden indirin.
+
+Ofis klasöründe:
 
 ```bash
-git clone <bu deponun adresi> ofis && cd ofis
 cp kisi.ornek.json kisi.json
-cp ornek/odalar.json odalar.json && cp ornek/kitaplik.json kitaplik.json && cp -r ornek/durum durum
+cp ornek/odalar.json odalar.json
+cp ornek/kitaplik.json kitaplik.json
+cp -r ornek/durum durum
 node sunucu.mjs
 ```
 
 Sonra tarayıcıda `http://localhost:3737` adresini açın.
+
+## Kaldırma
+
+Açılış ayarını ve varsa kısayolları kaldırın, sunucuyu durdurun. Kişisel verilerinizi yedekledikten sonra Ofis ve depo klasörlerini silebilirsiniz. Ayrıntılar [KURULUM.md](KURULUM.md#kaldırma) dosyasında.
 
 ## Kişisel ayarlar: `kisi.json`
 
 Adınız, hitap, masaüstü ve web sitesi yolları, kitaplıktaki puanlama başlığı, kat adları ve vekil odaları tek dosyada durur: `kisi.json`. Örneği: [`kisi.ornek.json`](kisi.ornek.json). `kisi.json` ve bütün kişisel veriler (`odalar.json`, `durum/`, `gelen/`, `veri/` …) `.gitignore` ile depodan uzak tutulur.
 
 ## Testler
+
+Git indeksi testi için Git gerekir.
 
 ```bash
 node araclar/devir-testi.mjs
@@ -40,7 +52,7 @@ Sürüm notları: [`YENILIKLER.md`](YENILIKLER.md). Güncellemeyi kendi Ofis'ini
 ## Bilinen riskler
 
 - **Belgelenmemiş dosyalar:** `topla.mjs`, Claude masaüstü uygulamasının belgelenmemiş oturum dosyalarını okur (Windows'ta `%LOCALAPPDATA%\Claude-Data\…\claude-code-sessions`, Mac'te `~/Library/Application Support/Claude/…/claude-code-sessions`, ayrıca `~/.claude/projects`). **Uygulama güncellenince bozulabilir.** Pano bu durumda sessizce boş görünmez; üstte "Ofis'in kendisi:" uyarı şeridi çıkar.
-- **Klasör düzeni varsayımı:** Kat adları ve renkleri, masaüstündeki `NN Ad` biçimli klasörlerden ve OneDrive klasör renklerinden (`desktop.ini`) okunur. Bu düzen yoksa varsayılan renkler kullanılır.
+- **Klasör düzeni varsayımı:** `yollar.masaustu` ayarlanırsa kat adları ve renkleri buradaki `NN Ad` biçimli klasörlerden ve OneDrive klasör renklerinden (`desktop.ini`) okunur. Ayar boşsa kat klasörleri taranmaz ve varsayılan renkler kullanılır.
 - **Eşitleme klasörüne git koymayın:** Bu depo (`.git`) OneDrive/Dropbox gibi eşitlenen bir klasörün içinde tutulmamalı; eşitlemeyi tıkar. Ofis'in kendisi eşitlenen klasörde durabilir, depo dışarıda kalır.
 
 ## Lisans
