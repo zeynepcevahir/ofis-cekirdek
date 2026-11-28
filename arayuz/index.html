@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ofis</title>
+<link rel="stylesheet" href="ofis.css">
+</head>
+<body>
+<header class="ust">
+  <div>
+    <h1 id="selam">Ofis</h1>
+    <p id="tarih" class="soluk"></p>
+  </div>
+  <div class="ozet" id="ozet"></div>
+</header>
+
+<div id="saglik" role="alert" hidden></div>
+<section id="karsi" class="karsi" hidden aria-label="Öbür bilgisayar"></section>
+<section id="bugun" class="gunbasi"></section>
+
+<nav class="arac" aria-label="Arama, süzgeçler ve görünüm">
+  <input type="search" id="ara" placeholder="Ara: proje, oturum, iş…  ( / )" aria-label="Odalarda ve oturumlarda ara">
+  <label><input type="checkbox" id="sessiz"> Sessiz odaları da göster</label>
+  <span class="lejant" id="lejant" title="Tıkla: yalnız bu durumdaki masaları göster. Birden çok seçilebilir.">
+    <button type="button" data-f="bekliyor"><i class="masa bekliyor"></i> sıra sende</button>
+    <button type="button" data-f="calisiyor"><i class="masa calisiyor"></i> şu an çalışıyor</button>
+    <button type="button" data-f="bugun"><i class="masa bugun"></i> bugün</button>
+    <button type="button" data-f="hafta"><i class="masa hafta"></i> bu hafta</button>
+    <button type="button" data-f="eski"><i class="masa eski"></i> 7 günden eski</button>
+    <button type="button" data-f="tac"><i class="masa tac"></i> yönetici</button>
+    <button type="button" class="temizle" id="filtre-temizle" hidden>× süzgeci kaldır</button>
+  </span>
+  <span class="eylemler">
+    <select id="odak" aria-label="Odak modu"></select>
+    <button id="bildirim" type="button" hidden>Bildirim</button>
+    <span class="gorunum-sec" role="group" aria-label="Görünüm"><button type="button" data-g="2b">2B</button><button type="button" data-g="3b">3B</button><button type="button" data-g="agac">Ağaç</button></span>
+    <button id="tazele" type="button">Yenile</button>
+  </span>
+</nav>
+
+<main id="bina"></main>
+<p class="gizli-okunur" id="agac-duyuru" aria-live="polite"></p>
+
+<aside id="cekmece" hidden role="complementary" aria-labelledby="cekmece-baslik">
+  <button id="kapat" type="button" aria-label="Kapat">×</button>
+  <div id="cekmece-ic"></div>
+</aside>
+
+<script src="ofis.js"></script>
+<script src="agac.js"></script>
+<script src="kitaplik.js"></script>
+<script type="importmap">{ "imports": { "three": "./vendor/three@0.160.0/three.module.js", "three/addons/": "./vendor/three@0.160.0/addons/" } }</script>
+<script type="module" src="ofis3b.js"></script>
+</body>
+</html>

@@ -1,0 +1,492 @@
+// Ofis · devir düzeninin testleri (gerçek dosyalara dokunmaz; geçici bir kopyada çalışır).
+// Kullanım: node araclar/devir-testi.mjs   (Mac'te ya da Windows'ta; iki makinenin rolünü OFIS_MAKINE ile canlandırır)
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const KAYNAK = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const GECICI = fs.mkdtempSync(path.join(os.tmpdir(), 'ofis-devir-'));
+const KOK = path.join(GECICI, 'Ofis');
+fs.mkdirSync(KOK);
+for (const f of ['makine.mjs', 'devir.mjs', 'topla.mjs', 'bellek.mjs', 'kisi.mjs']) fs.copyFileSync(path.join(KAYNAK, f), path.join(KOK, f));
+// Gerçek oda eşlemesi yoksa (açık depoda) uydurma örnek kullanılır
+fs.copyFileSync(path.join(KAYNAK, fs.existsSync(path.join(KAYNAK, 'odalar.json')) ? 'odalar.json' : path.join('ornek', 'odalar.json')), path.join(KOK, 'odalar.json'));
+fs.mkdirSync(path.join(KOK, 'gelen')); fs.mkdirSync(path.join(KOK, 'durum'));
+const esleme = JSON.parse(fs.readFileSync(path.join(KOK, 'odalar.json'), 'utf8'));
+const ODA = esleme.odalar.find(o => !o.gizli && o.durumDosyasi);
+const GELEN = path.join(KOK, 'gelen', path.basename(ODA.durumDosyasi));
+const MACDIR = path.join(KOK, 'paylasim', 'devir', 'mac');
+fs.mkdirSync(MACDIR, { recursive: true });
+
+let gecti = 0, kaldi = 0;
+const t = (ad, v) => { v ? gecti++ : kaldi++; console.log(v ? 'GEÇTİ' : 'KALDI', ad); };
+// Bir rolü ayrı süreçte çalıştırır (MAKINE modül yüklenirken belirlenir)
+function rol(makine, kod) {
+  // Windows'ta "C:\…" yolu import() için URL'ye çevrilmeli
+  const betik = `const d = await import(${JSON.stringify(pathToFileURL(path.join(KOK, 'devir.mjs')).href)}); const m = await import(${JSON.stringify(pathToFileURL(path.join(KOK, 'makine.mjs')).href)}); ${kod}`;
+  return execFileSync(process.execPath, ['--input-type=module', '-e', betik], { encoding: 'utf8',
+    env: { ...process.env, OFIS_NOT_BEKLE_MS: '0', OFIS_MAKINE: makine, OFIS_YEREL: path.join(GECICI, `${makine}-yerel`), OFIS_PAYLASIM: path.join(KOK, 'paylasim') } }).trim();
+}
+const winTur = () => rol('windows', 'd.devirTuru({ odalar: [] });');
+const gelenSay = id => (fs.existsSync(GELEN) ? fs.readFileSync(GELEN, 'utf8') : '').split('\n').filter(l => l.includes(id)).length;
+let seq = 100;
+function notKoy(ek = {}) {
+  const mesaj = crypto.randomUUID();
+  const oturum = ek.oturum ?? `local_${crypto.randomUUID()}`; // her not ayrı oturum (aynı oturumun notları birleşir)
+  const id = `mac:${oturum}:${mesaj}`;
+  const j = { tur: 'devir', oda: ODA.id, odaAd: ODA.ad, oturum, mesaj, baslik: 'Deneme', zaman: new Date().toISOString(),
+    ozet: 'özet', istekler: ['istek'], dosyalar: ['a.md'], soru: null, bilincli: false, id, seq: ++seq, makine: 'mac', ...ek };
+  fs.writeFileSync(path.join(MACDIR, `${String(seq).padStart(6, '0')}-${oturum.slice(6, 14)}-${mesaj.slice(0, 8)}.json`), JSON.stringify(j));
+  return j;
+}
+const etiket = id => rol('windows', `console.log(d._test.etiket(${JSON.stringify(id)}))`);
+const alinan = () => JSON.parse(fs.readFileSync(path.join(GECICI, 'windows-yerel', 'veri', 'devir-alinan.json'), 'utf8'));
+
+// 1. Bozuk özet dosyası panoyu düşürmez
+fs.mkdirSync(path.join(KOK, 'paylasim'), { recursive: true });
+fs.writeFileSync(path.join(KOK, 'paylasim', 'mac.json'), JSON.stringify({ guncellendi: new Date().toISOString(), odalar: { a: 1 } }));
+t('bozuk mac.json → devirDurumu çökmez', rol('windows', 'console.log(JSON.stringify(d.devirDurumu().karsi.odalar))') === '[]');
+fs.writeFileSync(path.join(KOK, 'paylasim', 'mac.json'), '{"yarım');
+t('yarım mac.json → karsi yok', rol('windows', 'console.log(d.devirDurumu().karsi)') === 'null');
+
+// 2. Aktarım ve tekrar etmeme
+const n1 = notKoy();
+winTur(); winTur();
+t('not bir kez aktarılır', gelenSay(etiket(n1.id)) === 1);
+// 3. Kesinti: satır eklendi, kayıt yazılamadı → ikinci kez eklenmez
+fs.rmSync(path.join(GECICI, 'windows-yerel', 'veri', 'devir-alinan.json'));
+winTur();
+t('kayıt kaybolsa da satır yinelenmez', gelenSay(etiket(n1.id)) === 1 && alinan()[n1.id]?.durum === 'aktarildi');
+// 4. Biçimi bozuk not ötekileri engellemez
+const n2 = notKoy({ istekler: 'dizi değil', dosyalar: 5, ozet: { x: 1 } });
+const n3 = notKoy();
+fs.writeFileSync(path.join(MACDIR, '000999-bozuk.json'), '{"id": "mac:loc');
+winTur();
+t('bozuk alanlı not aktarılır (alanlar temizlenir)', gelenSay(etiket(n2.id)) === 1);
+t('ardındaki not da aktarılır', gelenSay(etiket(n3.id)) === 1);
+// 5. Yönetici [x] → işlendi; paylaşılan onay yazımı tekrar denenir
+fs.writeFileSync(GELEN, fs.readFileSync(GELEN, 'utf8').replace(new RegExp(`^- \\[ \\](.*${etiket(n1.id)})$`, 'm'), '- [x]$1'));
+winTur();
+t('[x] → işlendi', alinan()[n1.id].durum === 'islendi');
+const ISL = path.join(KOK, 'paylasim', 'islenen', 'windows.json');
+fs.rmSync(ISL); winTur();
+t('silinen onay dosyası yeniden yazılır', JSON.parse(fs.readFileSync(ISL, 'utf8')).devirler[n1.id] === 'islendi');
+// 6. Eski satır etiketiyle yapıştırılmış yeni not eski onayı almaz
+const n4 = notKoy({ ozet: `eski satırdan kopya ${etiket(n1.id)}` });
+winTur(); winTur();
+t('yapıştırılmış eski etiket yeni notu işlendi yapmaz', alinan()[n4.id].durum === 'aktarildi');
+// 7. Geri alma: Windows yöneticinin dosyasından satır SİLMEZ. Aktarıldıktan sonra gelen iptal yalnız kayıtta kalır.
+const n5 = notKoy({ tur: 'not', ozet: 'yanlış not' });
+winTur(); winTur(); // ilk tur: bekliyor (NOT_BEKLE testte 0), ikinci tur: aktarılır
+t('panodan not bekletilip aktarılır', gelenSay(etiket(n5.id)) === 1);
+const ipt = path.join(KOK, 'paylasim', 'iptal', 'mac'); fs.mkdirSync(ipt, { recursive: true });
+const iptalKoy = n => fs.writeFileSync(path.join(ipt, `${etiket(n.id).slice(7, 19)}.json`), JSON.stringify({ id: n.id }));
+iptalKoy(n5); winTur();
+t('geç iptal → satır silinmez, yöneticide kalır', gelenSay(etiket(n5.id)) === 1 && alinan()[n5.id].durum === 'aktarildi');
+// İptal aktarımdan önce gelirse hiç eklenmez
+const n6 = notKoy({ tur: 'not', ozet: 'hemen geri alınan' });
+winTur(); iptalKoy(n6); winTur();
+t('bekleme içinde iptal → hiç eklenmez', gelenSay(etiket(n6.id)) === 0 && alinan()[n6.id].durum === 'iptal');
+// Kesinti: satır eklendi, kayıt kayboldu, sonra iptal geldi → satır yerinde, durum aktarıldı (geri alındı gösterilmez)
+const n6b = notKoy({ tur: 'not', ozet: 'kesinti iptali' });
+winTur(); winTur();
+const kayitYolu = path.join(GECICI, 'windows-yerel', 'veri', 'devir-alinan.json');
+const k = JSON.parse(fs.readFileSync(kayitYolu, 'utf8')); delete k[n6b.id]; fs.writeFileSync(kayitYolu, JSON.stringify(k));
+iptalKoy(n6b); winTur();
+t('kesinti + iptal → satır var, durum aktarıldı', gelenSay(etiket(n6b.id)) === 1 && alinan()[n6b.id].durum === 'aktarildi');
+// 8. Oda eşlemede yoksa sonra yeniden denenir
+const n7 = notKoy({ oda: 'cg-yok-henuz' });
+winTur();
+t('oda yok → oda-yok', alinan()[n7.id].durum === 'oda-yok');
+esleme.odalar.push({ ...ODA, id: 'cg-yok-henuz' }); fs.writeFileSync(path.join(KOK, 'odalar.json'), JSON.stringify(esleme));
+winTur();
+t('eşleme gelince aktarılır', alinan()[n7.id].durum === 'aktarildi');
+// 9. Gelen dosyası bir süre yok → hemen işlendi sayılmaz; 3 tur yoksa sayılır; okunmamış satır geri gelirse geri alınır
+const yedek = fs.readFileSync(GELEN, 'utf8'); fs.rmSync(GELEN);
+winTur(); winTur();
+t('iki tur yokluk → hâlâ aktarıldı', alinan()[n3.id].durum === 'aktarildi');
+fs.writeFileSync(GELEN, yedek); winTur();
+t('dosya geri gelince sayaç sıfırlanır', alinan()[n3.id].durum === 'aktarildi' && !alinan()[n3.id].yok);
+fs.rmSync(GELEN); winTur(); winTur(); winTur();
+t('üç tur yokluk → silindi (işlendi sayılmaz)', alinan()[n3.id].durum === 'silindi');
+fs.writeFileSync(GELEN, yedek); winTur();
+t('okunmamış satır geri gelince yeniden yöneticide', alinan()[n3.id].durum === 'aktarildi');
+// 10. 1000 harflik elle not kesilmeden gider
+const uzun = 'k'.repeat(990) + ' SONKARAR';
+const n8 = notKoy({ tur: 'not', ozet: uzun });
+winTur(); winTur(); // panodan not: önce bekletilir
+t('uzun not kesilmez', fs.readFileSync(GELEN, 'utf8').includes('SONKARAR'));
+// 11. Tur bitişi
+const tb = g => rol('mac', `console.log(d._test.turBitti(${JSON.stringify(g)}))`) === 'true';
+const A = (icerik, ek = {}) => ({ type: 'assistant', uuid: crypto.randomUUID(), message: { content: icerik }, ...ek });
+const U = (icerik, ek = {}) => ({ type: 'user', uuid: crypto.randomUUID(), message: { content: icerik }, ...ek });
+t('yazıyla biten tur bitti', tb([U('merhaba', { origin: { kind: 'human' } }), A([{ type: 'text', text: 'tamam' }])]));
+t('wrap_up sonucu ile biten tur bitti', tb([A([{ type: 'tool_use', id: 'w1', name: 'mcp__ccd_turn__wrap_up', input: { recap: 'r' } }]), U([{ type: 'tool_result', tool_use_id: 'w1', content: 'ok' }])]));
+t('Bash sonucu ile biten tur sürüyor', !tb([A([{ type: 'tool_use', id: 'b1', name: 'Bash', input: {} }]), U([{ type: 'tool_result', tool_use_id: 'b1', content: 'ok' }])]));
+t('araç çağrısında duran tur sürüyor', !tb([A([{ type: 'tool_use', id: 'b2', name: 'Edit', input: {} }])]));
+t('insan mesajıyla biten tur sürüyor', !tb([A([{ type: 'text', text: 'x' }]), U('devam et', { origin: { kind: 'human' } })]));
+// 12. Bilinçli devir notu ve dış yol
+const tk = rol('mac', `console.log(JSON.stringify(d._test.taslakCikar(${JSON.stringify([
+  U('bölümü bitir', { origin: { kind: 'human' } }),
+  A([{ type: 'tool_use', id: 'e', name: 'Edit', input: { file_path: '/Users/kisi/gizli/taslak.md' } }]),
+  A([{ type: 'text', text: 'Bitti.\n\n**Devir notu:** 3. bölüm tamam; sırada kaynakça.' }])])})))`);
+const tkj = JSON.parse(tk);
+t('bilinçli devir notu özet olur', tkj.bilincli && tkj.ozet.startsWith('3. bölüm tamam'));
+t('OneDrive dışı yol yalnız dosya adı', tkj.dosyalar[0] === 'taslak.md');
+
+// 13. Yönetici etiketin arkasına yazı eklerse not silinmiş sayılmaz
+const n9 = notKoy();
+winTur();
+fs.writeFileSync(GELEN, fs.readFileSync(GELEN, 'utf8').replace(etiket(n9.id), `${etiket(n9.id)} (yarın bakacağım)`));
+winTur(); winTur();
+t('etiket arkasına eklenen yazı → hâlâ aktarıldı', alinan()[n9.id].durum === 'aktarildi');
+// 14. Mac'in yerel kaydı kaybolsa da sıra numarası geri dönmez
+const macNot = () => JSON.parse(rol('mac', `const r = d.macNotuDus(${JSON.stringify({ id: ODA.id, ad: ODA.ad })}, 'sıra denemesi'); console.log(JSON.stringify(r[1]))`)).satir;
+macNot();
+fs.rmSync(path.join(GECICI, 'mac-yerel', 'veri', 'devir-yayin.json'));
+const sonId = macNot();
+const sonDosya = fs.readdirSync(MACDIR).filter(f => /^\d{6}-/.test(f)).sort().at(-1);
+t('kayıt kaybından sonra sıra büyür', JSON.parse(fs.readFileSync(path.join(MACDIR, sonDosya), 'utf8')).id === sonId);
+// 15. Mac'te geri alma: işlenmiş not geri alınamaz, işlenmemişe iptal isteği bırakılır
+const g = JSON.parse(rol('mac', `console.log(JSON.stringify(d.macNotuGeriAl(${JSON.stringify(ODA.id)}, ${JSON.stringify(sonId)})))`));
+t('geri al → iptal isteği', g[0] === 200 && g[1].iptal === true);
+const g2 = JSON.parse(rol('mac', `console.log(JSON.stringify(d.macNotuGeriAl(${JSON.stringify(ODA.id)}, ${JSON.stringify(n1.id)})))`));
+t('eski / işlenmiş not geri alınamaz', g2[0] === 409);
+// 16. Aktarım kaydı bozuksa aktarım durur; kayıt yoksa paylaşılan onaydan geri kurulur
+fs.writeFileSync(kayitYolu, '{"bozuk');
+const n10 = notKoy(); winTur();
+t('bozuk kayıt → aktarım durur', gelenSay(etiket(n10.id)) === 0);
+fs.rmSync(kayitYolu);
+const islenmis = n1.id; // işlendi; satırı silinmiş olsa bile yeniden teslim edilmemeli
+fs.writeFileSync(GELEN, fs.readFileSync(GELEN, 'utf8').split('\n').filter(l => !l.includes(etiket(islenmis))).join('\n'));
+winTur();
+t('kayıt yokken işlenmiş not yeniden teslim edilmez', gelenSay(etiket(islenmis)) === 0 && alinan()[islenmis].durum === 'islendi');
+t('kayıt yokken yeni not aktarılır', gelenSay(etiket(n10.id)) === 1);
+// 17. Kullanıcı metnine yapıştırılmış etiket ayıklanır (iki yol)
+const n11 = notKoy({ tur: 'not', ozet: `kopya ${etiket(n10.id)} metin` }); winTur(); winTur();
+t('Mac notundaki yabancı etiket ayıklanır', gelenSay(etiket(n10.id)) === 1);
+const ws = rol('windows', `const o = ${JSON.stringify(ODA)}; console.log(JSON.stringify(d.gelenSatiriEkle(o, 'elle ${etiket(n10.id)} not')))`);
+t('Windows elle notundaki etiket ayıklanır', !JSON.parse(ws).satir.includes('‹devir:'));
+// 18. Bozuk durum değeri arayüze gitmez
+fs.writeFileSync(path.join(KOK, 'paylasim', 'islenen', 'windows.json'), JSON.stringify({ devirler: { [sonId]: 'toString' } }));
+t('bilinmeyen durum ayıklanır', !rol('mac', 'console.log(JSON.stringify(d.devirDurumu().notlar))').includes('toString'));
+// 19. Soru: wrap_up "ask" ve soru kutusu; wrap_up sonucu gelmeden tur bitmiş sayılmaz
+const tq = JSON.parse(rol('mac', `console.log(JSON.stringify(d._test.taslakCikar(${JSON.stringify([
+  U('başla', { origin: { kind: 'human' } }), A([{ type: 'tool_use', id: 'w2', name: 'mcp__ccd_turn__wrap_up', input: { recap: 'r', ask: 'Yayımlayayım mı?' } }]),
+  U([{ type: 'tool_result', tool_use_id: 'w2', content: 'ok' }])])})))`));
+t('wrap_up sorusu nota girer', tq.soru === 'Yayımlayayım mı?');
+t('wrap_up sonucu gelmeden tur sürüyor', !tb([A([{ type: 'tool_use', id: 'w3', name: 'mcp__ccd_turn__wrap_up', input: {} }])]));
+
+// 21. Budama: Mac yalnız sonuçlanmış ve 30 günden eski notunu siler; Windows kaynağı gitmiş eski kaydı siler
+{
+  const eski = notKoy({ yazildi: new Date(Date.now() - 40 * 864e5).toISOString() });
+  const eskiAma = notKoy({ yazildi: new Date(Date.now() - 40 * 864e5).toISOString() });
+  winTur(); // ikisi de aktarılır
+  fs.writeFileSync(GELEN, fs.readFileSync(GELEN, 'utf8').replace(new RegExp(`^- \\[ \\](.*${etiket(eski.id)})$`, 'm'), '- [x]$1'));
+  winTur(); // eski → işlendi; eskiAma → aktarıldı
+  rol('mac', 'd.devirTuru({ odalar: [] })');
+  const kalan = fs.readdirSync(MACDIR).map(f => { try { return JSON.parse(fs.readFileSync(path.join(MACDIR, f), 'utf8')).id; } catch { return null; } });
+  t('Mac: işlenmiş eski not budanır', !kalan.includes(eski.id));
+  t('Mac: henüz işlenmemiş eski not kalır', kalan.includes(eskiAma.id));
+  // kaynak bir gün önce de yok görülmüş: ikinci günde budanır
+  const k2 = JSON.parse(fs.readFileSync(kayitYolu, 'utf8')); k2[eski.id].t = Date.now() - 40 * 864e5; k2[eski.id].kaynakYok = Date.now() - 2 * 864e5; fs.writeFileSync(kayitYolu, JSON.stringify(k2));
+  winTur();
+  t('Windows: kaynağı gitmiş eski kayıt budanır', !alinan()[eski.id] && !!alinan()[eskiAma.id]);
+}
+// 22. Kurtarma: kayıt yok ve paylaşılan onay bozuk → aktarım bekler (yeniden teslim yok)
+{
+  const onay = path.join(KOK, 'paylasim', 'islenen', 'windows.json');
+  const onayYedek = fs.readFileSync(onay, 'utf8');
+  const kayitYedek = fs.readFileSync(kayitYolu, 'utf8');
+  const islenmisSay = gelenSay(etiket(n1.id));
+  fs.rmSync(kayitYolu); fs.writeFileSync(onay, '{"yarım');
+  winTur();
+  t('kayıt yok + onay bozuk → teslim yok', gelenSay(etiket(n1.id)) === islenmisSay && !fs.existsSync(kayitYolu));
+  // Kayıt yok, onay sağlam ama odalar.json okunamıyor → aktarılmış kayıt "oda-yok" ile ezilmez
+  fs.writeFileSync(onay, onayYedek);
+  const eslemeYolu = path.join(KOK, 'odalar.json'), eslemeYedek = fs.readFileSync(eslemeYolu, 'utf8');
+  fs.writeFileSync(eslemeYolu, '{"yarım');
+  winTur();
+  t('eşleme yokken geri kurulan teslim korunur', alinan()[n9.id]?.durum === 'aktarildi');
+  fs.writeFileSync(eslemeYolu, eslemeYedek); fs.writeFileSync(kayitYolu, kayitYedek); winTur();
+}
+// 23. Budama: Mac klasörü okunamazsa Windows budamaz
+{
+  const nb = notKoy(); winTur();
+  fs.writeFileSync(GELEN, fs.readFileSync(GELEN, 'utf8').replace(new RegExp(`^- \\[ \\](.*${etiket(nb.id)})$`, 'm'), '- [x]$1'));
+  winTur();
+  fs.rmSync(path.join(MACDIR, fs.readdirSync(MACDIR).find(f => f.includes(nb.mesaj.slice(0, 8))))); // Mac budamış gibi
+  const k3 = JSON.parse(fs.readFileSync(kayitYolu, 'utf8'));
+  const hedef = k3[nb.id]?.durum === 'islendi' && k3[nb.id].kaynak ? [nb.id] : null;
+  if (hedef) {
+    k3[hedef[0]].t = Date.now() - 40 * 864e5; fs.writeFileSync(kayitYolu, JSON.stringify(k3));
+    fs.chmodSync(MACDIR, 0o000);
+    winTur();
+    fs.chmodSync(MACDIR, 0o755);
+    t('klasör okunamazken budama yok', !!alinan()[hedef[0]]);
+  } else t('budama testi için kayıt bulunamadı', false);
+}
+// 24. Pano notu: yerel sıra kaydı yazılamasa da başarı (yeniden gönderim çift not doğurmasın)
+{
+  const yayinYolu = path.join(GECICI, 'mac-yerel', 'veri', 'devir-yayin.json');
+  fs.rmSync(yayinYolu, { force: true }); fs.mkdirSync(yayinYolu); // dosya yerine klasör: yazma hata verir
+  const r = JSON.parse(rol('mac', `console.log(JSON.stringify(d.macNotuDus(${JSON.stringify({ id: ODA.id, ad: ODA.ad })}, 'tek not')))`));
+  t('sıra kaydı yazılamasa da not başarılı', r[0] === 200 && !!r[1].satir);
+  fs.rmSync(yayinYolu, { recursive: true });
+}
+// 25. Tur bitişi ve soru ayrıntıları
+t('hatalı wrap_up sonucu turu kapatmaz', !tb([A([{ type: 'tool_use', id: 'w9', name: 'mcp__ccd_turn__wrap_up', input: {} }]), U([{ type: 'tool_result', tool_use_id: 'w9', is_error: true, content: 'x' }])]));
+{
+  const tq2 = JSON.parse(rol('mac', `console.log(JSON.stringify(d._test.taslakCikar(${JSON.stringify([
+    U('rapor', { origin: { kind: 'human' } }), A([{ type: 'tool_use', id: 'q1', name: 'AskUserQuestion', input: { questions: [{ question: 'PDF mi?' }] } }]),
+    U([{ type: 'tool_result', tool_use_id: 'q1', content: 'PDF' }]), A([{ type: 'text', text: 'PDF hazır.' }])])})))`));
+  t('cevaplanmış soru kutusu bekleyen soru sayılmaz', tq2.soru === null);
+}
+// 27. İsteklere uygulamanın sistem metni karışmaz
+{
+  const tq3 = JSON.parse(rol('mac', `console.log(JSON.stringify(d._test.taslakCikar(${JSON.stringify([
+    U([{ type: 'text', text: 'bu bilgisayar mac' }, { type: 'text', text: '<system-reminder>Linked sessions now…</system-reminder>' }], { origin: { kind: 'human' } }),
+    A([{ type: 'text', text: 'Tamam.' }])])})))`));
+  t('sistem metni isteğe girmez', tq3.istekler[0] === 'bu bilgisayar mac');
+}
+// 28. Tur 4: Windows yol ayracı, onay şeması, bozuk oda kaydı, soru cevabı, başarısız özet, sistem metni, tekrar gönderim
+{
+  // Kurtarmada Windows biçimli yol ("gelen\x.md") da tanınır
+  const onay = path.join(KOK, 'paylasim', 'islenen', 'windows.json');
+  const nw = notKoy(); winTur();
+  const o = JSON.parse(fs.readFileSync(onay, 'utf8')); o.dosyalar[nw.id] = o.dosyalar[nw.id].replace('/', '\\'); fs.writeFileSync(onay, JSON.stringify(o));
+  fs.rmSync(kayitYolu); winTur(); winTur(); winTur(); winTur();
+  t('kurtarmada "gelen\\x.md" yolu tanınır (silindi sayılmaz)', alinan()[nw.id]?.durum === 'aktarildi' && alinan()[nw.id]?.dosya?.startsWith('gelen/'));
+  // Kayıt yok + onay {} (devirler yok) → beklenir
+  const kayit = fs.readFileSync(kayitYolu, 'utf8'), onayHam = fs.readFileSync(onay, 'utf8');
+  fs.rmSync(kayitYolu); fs.writeFileSync(onay, '{}');
+  const ns = notKoy(); winTur();
+  t('kayıt yok + şemasız onay → teslim yok', gelenSay(etiket(ns.id)) === 0);
+  fs.writeFileSync(kayitYolu, kayit); fs.writeFileSync(onay, onayHam); winTur();
+  // Oda listesinde bozuk kayıt ([null]) aktarımı durdurmaz
+  const ey = path.join(KOK, 'odalar.json'), eh = fs.readFileSync(ey, 'utf8'), ej = JSON.parse(eh);
+  ej.odalar.unshift(null); fs.writeFileSync(ey, JSON.stringify(ej));
+  const nb2 = notKoy(); winTur();
+  t('bozuk oda kaydı varken diğer notlar aktarılır', gelenSay(etiket(nb2.id)) === 1);
+  fs.writeFileSync(ey, eh);
+  // Soru kutusuna verilen cevap istek olarak nota girer
+  const tc = JSON.parse(rol('mac', `console.log(JSON.stringify(d._test.taslakCikar(${JSON.stringify([
+    A([{ type: 'tool_use', id: 'k1', name: 'AskUserQuestion', input: { questions: [{ question: 'Kabul mü?' }] } }]),
+    U([{ type: 'tool_result', tool_use_id: 'k1', content: 'Evet' }]), A([{ type: 'text', text: 'Kabul edildi.' }])])})))`));
+  t('soru kutusu cevabı istek olur', tc.istekler.some(x => x.includes('Kabul mü?') && x.includes('Evet')));
+  // Başarısız wrap_up'ın özeti ve sorusu nota girmez
+  const tw = JSON.parse(rol('mac', `console.log(JSON.stringify(d._test.taslakCikar(${JSON.stringify([
+    U('yayımla', { origin: { kind: 'human' } }), A([{ type: 'tool_use', id: 'w5', name: 'mcp__ccd_turn__wrap_up', input: { recap: 'ESKI', ask: 'Yayımlayayım mı?' } }]),
+    U([{ type: 'tool_result', tool_use_id: 'w5', is_error: true, content: 'x' }]), A([{ type: 'text', text: 'Yayınlamadan arşivledim.' }])])})))`));
+  t('başarısız wrap_up özeti ve sorusu kullanılmaz', tw.ozet !== 'ESKI' && tw.soru === null);
+  // Sistem etiketi aynı blokta gerçek istekle → istek korunur; kullanıcının XML örneği silinmez
+  const tsx = JSON.parse(rol('mac', `console.log(JSON.stringify(d._test.taslakCikar(${JSON.stringify([
+    U([{ type: 'text', text: '<system-reminder>x</system-reminder> raporu bitir <item>kritik</item>' }], { origin: { kind: 'human' } }), A([{ type: 'text', text: 'Tamam.' }])])})))`));
+  t('aynı bloktaki istek ve XML örneği korunur', tsx.istekler[0] === 'raporu bitir <item>kritik</item>');
+  // Aynı istek kimliğiyle ikinci gönderim yeni not yazmaz
+  const ik = crypto.randomUUID();
+  const gonder = () => JSON.parse(rol('mac', `console.log(JSON.stringify(d.macNotuDus(${JSON.stringify({ id: ODA.id, ad: ODA.ad })}, 'tekrar', ${JSON.stringify(ik)})))`))[1].satir;
+  const sayi = () => fs.readdirSync(MACDIR).length;
+  const once = sayi(), id1 = gonder(), id2 = gonder();
+  t('aynı istek kimliği → tek not', id1 === id2 && sayi() === once + 1);
+  // Oda yokken gelen iptal: hiç teslim edilmeyen not iptal olur
+  const nx = notKoy({ tur: 'not', oda: 'cg-hic-yok', ozet: 'x' }); winTur();
+  fs.mkdirSync(path.join(KOK, 'paylasim', 'iptal', 'mac'), { recursive: true });
+  fs.writeFileSync(path.join(KOK, 'paylasim', 'iptal', 'mac', `${etiket(nx.id).slice(7, 19)}.json`), JSON.stringify({ id: nx.id }));
+  winTur();
+  t('oda yokken iptal → iptal', alinan()[nx.id]?.durum === 'iptal');
+  // Mac klasörü o an yoksa (ENOENT) Windows budamaz
+  const k4 = JSON.parse(fs.readFileSync(kayitYolu, 'utf8'));
+  const eski = Object.keys(k4).find(id => k4[id].durum === 'islendi' && k4[id].kaynak);
+  if (eski) { k4[eski].t = Date.now() - 40 * 864e5; fs.writeFileSync(kayitYolu, JSON.stringify(k4)); }
+  fs.renameSync(MACDIR, MACDIR + '.gizli'); winTur(); fs.renameSync(MACDIR + '.gizli', MACDIR);
+  t('Mac klasörü görünmezken budama yok', !eski || !!alinan()[eski]);
+}
+// 29. Mac "silindi" notunu budamaz (yönetici görmemiş olabilir)
+{
+  const ns2 = notKoy({ yazildi: new Date(Date.now() - 40 * 864e5).toISOString() });
+  const onay = path.join(KOK, 'paylasim', 'islenen', 'windows.json');
+  const o = JSON.parse(fs.readFileSync(onay, 'utf8')); o.devirler[ns2.id] = 'silindi'; fs.writeFileSync(onay, JSON.stringify(o));
+  rol('mac', 'd.devirTuru({ odalar: [] })');
+  t('Mac silindi notunu budamaz', fs.readdirSync(MACDIR).some(f => f.includes(ns2.mesaj.slice(0, 8))));
+}
+// 30. Aynı oturumun aynı anda gelen notları tek satırda birleşir; [x] hepsini işler; kurtarmada temsilci bilinir
+{
+  const ot = `local_${crypto.randomUUID()}`;
+  const g1 = notKoy({ oturum: ot, istekler: ['bir'], dosyalar: ['x.md'], ozet: 'ilk' });
+  const g2 = notKoy({ oturum: ot, istekler: ['iki'], dosyalar: ['y.md'], ozet: 'orta' });
+  const g3 = notKoy({ oturum: ot, istekler: ['üç'], dosyalar: ['x.md'], ozet: 'SON', soru: 'Bitti mi?' });
+  const tek = notKoy({ istekler: ['başka'] });
+  winTur();
+  const satirlar = fs.readFileSync(GELEN, 'utf8').split('\n').filter(l => l.includes(etiket(g3.id)));
+  t('aynı oturumun 3 notu tek satır', satirlar.length === 1 && gelenSay(etiket(g1.id)) === 0 && gelenSay(etiket(g2.id)) === 0);
+  t('birleşik satır: son özet, 3 tur, bütün dosyalar, soru', /3 tur/.test(satirlar[0]) && /SON/.test(satirlar[0]) && /x\.md, y\.md/.test(satirlar[0]) && /Bitti mi\?/.test(satirlar[0]));
+  t('başka oturumun notu ayrı satır', gelenSay(etiket(tek.id)) === 1);
+  t('grubun hepsi yöneticide', [g1, g2, g3].every(n => alinan()[n.id]?.durum === 'aktarildi'));
+  // Kayıt kaybolur, onaydan geri kurulur: temsilci bilindiği için grup "silindi" olmaz
+  fs.rmSync(kayitYolu); winTur(); winTur(); winTur(); winTur();
+  t('kurtarmada birleşik grup yöneticide kalır', [g1, g2, g3].every(n => alinan()[n.id]?.durum === 'aktarildi'));
+  fs.writeFileSync(GELEN, fs.readFileSync(GELEN, 'utf8').replace(new RegExp(`^- \\[ \\](.*${etiket(g3.id)})$`, 'm'), '- [x]$1'));
+  winTur();
+  t('[x] → grubun hepsi işlendi', [g1, g2, g3].every(n => alinan()[n.id]?.durum === 'islendi'));
+}
+// 31. Tur 5: önceki notta yayımlanmış sorunun cevabı; eski kayıt biçimi; şemasız onay; silindi yeniden gönder; aynı kimlik farklı metin
+{
+  const tk = JSON.parse(rol('mac', `const tum = ${JSON.stringify([
+      A([{ type: 'tool_use', id: 'k9', name: 'AskUserQuestion', input: { questions: [{ question: 'Kabul mü?' }] } }]),
+      U([{ type: 'tool_result', tool_use_id: 'k9', content: 'Evet' }]), A([{ type: 'text', text: 'Kabul edildi.' }])])};
+    console.log(JSON.stringify(d._test.taslakCikar(tum.slice(1), tum)))`));
+  t('önceki notta yayımlanan sorunun cevabı nota girer', tk.istekler.some(x => x.includes('Kabul mü?') && x.includes('Evet')));
+  const te = JSON.parse(rol('mac', `console.log(JSON.stringify(d._test.taslakCikar(${JSON.stringify([
+    U([{ type: 'text', text: '<system-reminder>x</system-reminder> eski biçim istek' }]), A([{ type: 'text', text: 'Tamam.' }])])})))`));
+  t('kökensiz eski kayıtta istek tanınır', te.istekler[0] === 'eski biçim istek');
+  // Şemasız onay (devirler dizi) + kayıt yok → beklenir
+  const onay = path.join(KOK, 'paylasim', 'islenen', 'windows.json'), oh = fs.readFileSync(onay, 'utf8'), kh = fs.readFileSync(kayitYolu, 'utf8');
+  fs.rmSync(kayitYolu); fs.writeFileSync(onay, '{"devirler":[]}');
+  const nd = notKoy(); winTur();
+  t('devirler dizi → teslim yok', gelenSay(etiket(nd.id)) === 0);
+  fs.writeFileSync(kayitYolu, kh); fs.writeFileSync(onay, oh); winTur();
+  // Silindi notu Mac'ten yeniden gönderilir; silindi olmayan gönderilmez
+  const nsil = (() => { const n = notKoy({ makine: 'mac' }); return n; })();
+  winTur();
+  const o2 = JSON.parse(fs.readFileSync(onay, 'utf8')); o2.devirler[nsil.id] = 'silindi'; fs.writeFileSync(onay, JSON.stringify(o2));
+  const ry = JSON.parse(rol('mac', `console.log(JSON.stringify(d.macNotuYenidenGonder(${JSON.stringify(nsil.id)})))`));
+  t('silindi not yeniden gönderilir (yeni kimlik)', ry[0] === 200 && ry[1].satir !== nsil.id);
+  winTur(); winTur();
+  t('yeniden gönderilen not yöneticiye düşer', gelenSay(etiket(ry[1].satir)) === 1);
+  const rn = JSON.parse(rol('mac', `console.log(JSON.stringify(d.macNotuYenidenGonder(${JSON.stringify(nd.id)})))`));
+  t('silindi olmayan not yeniden gönderilmez', rn[0] === 409);
+  // Aynı istek kimliği, farklı metin → ayrı not
+  const ik2 = crypto.randomUUID();
+  const g = m => JSON.parse(rol('mac', `console.log(JSON.stringify(d.macNotuDus(${JSON.stringify({ id: ODA.id, ad: ODA.ad })}, ${JSON.stringify(m)}, ${JSON.stringify(ik2)})))`))[1].satir;
+  t('aynı kimlik, düzeltilmiş metin → yeni not', g('ilk metin') !== g('düzeltilmiş metin'));
+  // Windows budaması: kaynak bir kez eksik görünürse silmez, iki ayrı günde yoksa siler
+  const nb3 = notKoy(); winTur();
+  fs.writeFileSync(GELEN, fs.readFileSync(GELEN, 'utf8').replace(new RegExp(`^- \\[ \\](.*${etiket(nb3.id)})$`, 'm'), '- [x]$1')); winTur();
+  const kf = fs.readdirSync(MACDIR).find(f => f.includes(nb3.mesaj.slice(0, 8)));
+  fs.renameSync(path.join(MACDIR, kf), path.join(GECICI, kf)); // listede görünmüyor
+  const k5 = JSON.parse(fs.readFileSync(kayitYolu, 'utf8')); k5[nb3.id].t = Date.now() - 40 * 864e5; fs.writeFileSync(kayitYolu, JSON.stringify(k5));
+  winTur();
+  t('kaynak bir kez eksik → kayıt silinmez', !!alinan()[nb3.id] && !!alinan()[nb3.id].kaynakYok);
+  fs.renameSync(path.join(GECICI, kf), path.join(MACDIR, kf));
+}
+// 26. Bozuk oda eşlemesi: son sağlam kopya kullanılır
+{
+  const K3 = path.join(GECICI, 'esleme-bozuk'); fs.mkdirSync(K3);
+  for (const f of ['makine.mjs', 'topla.mjs', 'bellek.mjs', 'kisi.mjs']) fs.copyFileSync(path.join(KAYNAK, f), path.join(K3, f));
+  fs.writeFileSync(path.join(K3, 'odalar.json'), JSON.stringify({ katlar: {}, odalar: [{ id: 'a', ad: 'A', kat: '01', klasorler: [], oturumlar: [] }] }));
+  const kod = `const fs = await import('node:fs'); const t = await import(${JSON.stringify(pathToFileURL(path.join(K3, 'topla.mjs')).href)});
+    const y = ${JSON.stringify(path.join(K3, 'odalar.json'))}; const s = []; s.push(t.topla().odalar.length);
+    fs.writeFileSync(y, JSON.stringify({ odalar: [null] })); const v1 = t.topla(); s.push(v1.odalar.length, v1.saglik.uyarilar[0]?.startsWith('odalar.json'));
+    fs.writeFileSync(y, '{"yarım'); const v2 = t.topla(); s.push(v2.odalar.length);
+    fs.writeFileSync(y, JSON.stringify({ odalar: [{ id: 'b', ad: 'B', kat: '01', klasorler: [null], oturumlar: [] }] })); const v3 = t.topla(); s.push(v3.odalar.length, v3.odalar[0]?.id);
+    fs.writeFileSync(y, JSON.stringify({ odalar: [{ id: 'c', ad: null, kat: '01', klasorler: [], oturumlar: [], durumDosyasi: 42 }] })); const v4 = t.topla(); s.push(v4.odalar[0]?.id);
+    console.log(JSON.stringify(s));`;
+  const r = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', kod], { encoding: 'utf8', env: { ...process.env, OFIS_YEREL: path.join(GECICI, 'esleme-yerel') } }).trim().split('\n').at(-1));
+  t('bozuk oda kaydı → son sağlam eşleme + uyarı', r[1] === r[0] && r[2] === true);
+  t('ardından yarım dosya → yine son sağlam eşleme', r[3] === r[0]);
+  t('klasorler: [null] → son sağlam eşleme', r[4] === r[0] && r[5] === 'a');
+  t('ad: null, durumDosyasi: 42 → son sağlam eşleme', r[6] === 'a');
+}
+// 32. Windows → Mac: yöneticinin son turları paylasim/yonetici/<oda>.md'ye yazılır (en yeni üstte; değişmezse yeniden yazılmaz)
+{
+  const K4 = path.join(GECICI, 'yonetici-ozeti'); fs.mkdirSync(K4);
+  for (const f of ['makine.mjs', 'topla.mjs', 'bellek.mjs', 'devir.mjs', 'kisi.mjs']) fs.copyFileSync(path.join(KAYNAK, f), path.join(K4, f));
+  const cwd = 'D:\\OneDrive - Kurum\\Tez';
+  fs.writeFileSync(path.join(K4, 'odalar.json'), JSON.stringify({ katlar: {}, odalar: [{ id: 'cg-tez', ad: 'Tez', kat: '03', klasorler: [cwd], oturumlar: [], durumDosyasi: 'durum/03 Tez.md' }] }));
+  const ev = path.join(GECICI, 'ev'), depo = path.join(GECICI, 'LocalAppData2', 'Claude-Data', 'h', 'claude-code-sessions', 'a', 'b');
+  fs.mkdirSync(depo, { recursive: true });
+  const cli = crypto.randomUUID(), sid = 'local_' + crypto.randomUUID();
+  const simdi = Date.now();
+  fs.writeFileSync(path.join(depo, `${sid}.json`), JSON.stringify({ sessionId: sid, cliSessionId: cli, title: '👑 03 Tez · Yönetici', cwd, lastActivityAt: simdi, createdAt: simdi - 3600e3 }));
+  const kayitKlasoru = path.join(ev, '.claude', 'projects', cwd.replace(/[^A-Za-z0-9]/g, '-')); fs.mkdirSync(kayitKlasoru, { recursive: true });
+  const z = dk => new Date(simdi - dk * 60e3).toISOString();
+  const satirlar = [
+    { type: 'user', uuid: 'u1', timestamp: z(60), origin: { kind: 'human' }, message: { content: 'giriş bölümünü düzelt' } },
+    { type: 'assistant', uuid: 'a1', timestamp: z(58), message: { content: [{ type: 'tool_use', id: 'e1', name: 'Edit', input: { file_path: 'D:\\OneDrive - Kurum\\Tez\\giris.docx' } }] } },
+    { type: 'assistant', uuid: 'a2', timestamp: z(57), message: { content: [{ type: 'text', text: 'Giriş düzeltildi.' }] } },
+    { type: 'user', uuid: 'u2', timestamp: z(10), origin: { kind: 'human' }, message: { content: 'kaynakçayı kontrol et' } },
+    { type: 'assistant', uuid: 'a3', timestamp: z(9), message: { content: [{ type: 'tool_use', id: 'w1', name: 'mcp__ccd_turn__wrap_up', input: { recap: 'Kaynakça tamam, 2 künye eksik.', ask: 'Eksikleri ekleyeyim mi?' } }] } },
+    { type: 'user', uuid: 'u3', timestamp: z(9), message: { content: [{ type: 'tool_result', tool_use_id: 'w1', content: 'ok' }] } },
+  ];
+  fs.writeFileSync(path.join(kayitKlasoru, `${cli}.jsonl`), satirlar.map(x => JSON.stringify(x)).join('\n') + '\n');
+  const pay = path.join(GECICI, 'yonetici-paylasim');
+  const calistir = () => execFileSync(process.execPath, ['--input-type=module', '-e', `const t = await import(${JSON.stringify(pathToFileURL(path.join(K4, 'topla.mjs')).href)}); const d = await import(${JSON.stringify(pathToFileURL(path.join(K4, 'devir.mjs')).href)}); d._test.yoneticiOzetleri(t.topla(), Date.now());`],
+    { encoding: 'utf8', env: { ...process.env, OFIS_MAKINE: 'windows', OFIS_YEREL: path.join(GECICI, 'yonetici-yerel'), OFIS_PAYLASIM: pay, LOCALAPPDATA: path.join(GECICI, 'LocalAppData2'), HOME: ev } });
+  calistir();
+  const oz = path.join(pay, 'yonetici', '03 Tez.md');
+  const ic = fs.existsSync(oz) ? fs.readFileSync(oz, 'utf8') : '';
+  t('yönetici özeti yazılır', ic.includes('👑 03 Tez · Yönetici'));
+  t('en yeni tur üstte, özet ve soru', ic.indexOf('kaynakçayı kontrol et') < ic.indexOf('giriş bölümünü düzelt') && ic.includes('2 künye eksik') && ic.includes('Eksikleri ekleyeyim mi?'));
+  t('ilk turun değişen dosyası', /Değişen: giris\.docx/.test(ic));
+  const mt = fs.statSync(oz).mtimeMs; calistir();
+  t('değişmeyen özet yeniden yazılmaz', fs.statSync(oz).mtimeMs === mt);
+}
+// 20. Windows oda eşlemesi eskisi gibi tam yol (sürücü dahil); kök odası alt klasörü kapsar
+{
+  const K2 = path.join(GECICI, 'win-esleme'); fs.mkdirSync(K2);
+  for (const f of ['makine.mjs', 'topla.mjs', 'bellek.mjs', 'kisi.mjs']) fs.copyFileSync(path.join(KAYNAK, f), path.join(K2, f));
+  const oda = (id, k) => ({ id, ad: id, kat: '03', klasorler: [k], durumDosyasi: null, oturumlar: [] });
+  fs.writeFileSync(path.join(K2, 'odalar.json'), JSON.stringify({ katlar: {}, odalar: [oda('D-tez', 'D:\\OneDrive - Kurum\\Tez'), oda('E-tez', 'E:\\OneDrive - Kurum\\Tez'), oda('kok', 'F:\\OneDrive - Kurum')] }));
+  const depo = path.join(GECICI, 'LocalAppData', 'Claude-Data', 'h', 'claude-code-sessions', 'a', 'b'); fs.mkdirSync(depo, { recursive: true });
+  const oturum = (id, cwd) => fs.writeFileSync(path.join(depo, `local_${id}.json`), JSON.stringify({ sessionId: `local_${id}`, title: 'x', cwd, lastActivityAt: Date.now(), createdAt: Date.now() }));
+  oturum('00000000-0000-0000-0000-00000000000e', 'E:\\OneDrive - Kurum\\Tez\\bolum1');
+  oturum('00000000-0000-0000-0000-00000000000d', 'D:\\OneDrive - Kurum\\Tez');
+  oturum('00000000-0000-0000-0000-00000000000f', 'F:\\OneDrive - Kurum\\Baska');
+  const cikti = execFileSync(process.execPath, ['--input-type=module', '-e', `const t = await import(${JSON.stringify(pathToFileURL(path.join(K2, 'topla.mjs')).href)}); const v = t.topla(); console.log(JSON.stringify(Object.fromEntries(v.odalar.map(o => [o.id, o.oturumlar.map(s => s.id.slice(-1))]))))`],
+    { encoding: 'utf8', env: { ...process.env, OFIS_MAKINE: 'windows', OFIS_YEREL: path.join(GECICI, 'win-esleme-yerel'), LOCALAPPDATA: path.join(GECICI, 'LocalAppData') } });
+  const o = JSON.parse(cikti.trim().split('\n').at(-1));
+  t('Windows: E: oturumu E: odasına', o['E-tez']?.join() === 'e');
+  t('Windows: D: oturumu D: odasına', o['D-tez']?.join() === 'd');
+  t('Windows: OneDrive kökü odası alt klasörü kapsar', o['kok']?.join() === 'f');
+}
+
+// Kitaplık: bib ayrıştırma, eşleme birleştirme, kapak yolu süzgeci (geçici site klasöründe)
+{
+  const SITE = path.join(GECICI, 'site'); fs.mkdirSync(path.join(SITE, 'images', 'kapak'), { recursive: true });
+  fs.writeFileSync(path.join(SITE, 'yayinlar.bib'), `% yorum @book{yorumda, title={X}}
+@book{k1,
+  author = {Soyad, Ad and İkinci, Kişi},
+  title = {İç {Ayraçlı} Başlık},
+  year = 2020,
+  url = {javascript:alert(1)},
+  isbn = "978-1"
+}
+@book{k2, title={Rafsız}, year={2021}}
+@book{yarim, title={Kapanmamış {ayraç, year=2020}
+@book{k4, title={Kapanışsız kayıt}, year=2020
+@book{k3, title = "Tırnak {\"} içi" # { ek}, year={2023}}
+@article{m1, title={Makale}, journal={Dergi}, volume={3}, pages={1--9}, year={2022}, url={https://ornek.org/m}}
+@book{../kotu, title={Kötü}}
+`);
+  fs.writeFileSync(path.join(SITE, 'images', 'kapak', 'k1.jpg'), 'x');
+  fs.writeFileSync(path.join(SITE, 'images', 'kapak', 'm1.jpg'), 'x');
+  const ESL = path.join(GECICI, 'kitaplik.json');
+  fs.writeFileSync(ESL, '\uFEFF' + JSON.stringify({ raflar: [{ id: 'kitaplar', ad: 'Kitaplar', bolumler: [{ id: 'a' }, { id: 'a' }] }, { id: 'kitaplar' }, { id: 'makaleler', ad: 'Makaleler' }],
+    yayinlar: { k1: { raf: 'kitaplar', kisaAd: 'K', uak: 'ortak' }, constructor: { raf: 'kitaplar' }, bos: null, k3: { raf: 'kitaplar' }, m1: { raf: 'makaleler', kapaksiz: true }, yok1: { raf: 'kitaplar' }, k2: { raf: 'bilinmeyen' } },
+    ortakUak: { ortak: { madde: '4-d', puan: 5 } } }));
+  fs.copyFileSync(path.join(KAYNAK, 'kitaplik.mjs'), path.join(KOK, 'kitaplik.mjs'));
+  const kb = `const k = await import(${JSON.stringify(pathToFileURL(path.join(KOK, 'kitaplik.mjs')).href)}); const v = k.kitaplikVerisi();
+    console.log(JSON.stringify({ v, bib: Object.keys(k.bibAyristir(require('fs').readFileSync(k.BIB, 'utf8'))), kp: [k.kapakYolu('k1') ? 1 : 0, k.kapakYolu('m1') ? 1 : 0, k.kapakYolu('../kotu') ? 1 : 0, k.kapakYolu('yok1') ? 1 : 0] }));`;
+  const r = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', `import { createRequire } from 'node:module'; const require = createRequire(import.meta.url); ${kb}`],
+    { encoding: 'utf8', env: { ...process.env, OFIS_SITE: SITE, OFIS_KITAPLIK: ESL } }).trim());
+  const k1 = r.v.yayinlar.find(y => y.anahtar === 'k1');
+  t('kitaplık: yorumdaki ve geçersiz anahtarlı kayıt alınmaz', r.bib.join() === 'k1,k2,k4,k3,m1');
+  t('kitaplık: iç ayraç, kişi adı, sayı ve tırnak alanı', k1?.baslik === 'İç Ayraçlı Başlık' && k1.yazarlar.join() === 'Ad Soyad,Kişi İkinci' && k1.yil === 2020 && k1.isbn === '978-1');
+  t('kitaplık: http olmayan bağlantı atılır', k1?.bag === null);
+  t('kitaplık: ortak puan karşılığı bağlanır', k1?.uak?.madde === '4-d' && k1.uak.puan === 5);
+  t('kitaplık: künyesiz, rafı tanınmayan ve prototip adlı yayın rafa girmez', r.v.yayinlar.length === 3 && r.v.eksik.join() === 'constructor,yok1');
+  t('kitaplık: BOM\'lu eşleme okunur, yinelenen raf/bölüm tekilleşir', !r.v.hata && r.v.raflar.length === 2 && r.v.raflar[0].bolumler.length === 1);
+  { const kb2 = `const k = await import(${JSON.stringify(pathToFileURL(path.join(KOK, 'kitaplik.mjs')).href)}); console.log(JSON.stringify(k.bibAyristir(process.env.BIBM)));`;
+    const bm = '@book{a1, title =\n  @book{a2, title={İkinci}}\n@book{a3, title={X} #\n@book{a4, title={Dördüncü}}';
+    const p2 = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', kb2], { encoding: 'utf8', env: { ...process.env, BIBM: bm }, stdio: ['ignore', 'pipe', 'ignore'] }).trim());
+    t('kitaplık: yarım alan girintili sonraki kaydı yutmaz', p2.a2?.title === 'İkinci' && p2.a4?.title === 'Dördüncü' && !p2.a1 && !p2.a3); }
+  t('kitaplık: tırnak içi ayraç ve # birleştirme', r.v.yayinlar.find(y => y.anahtar === 'k3')?.baslik === 'Tırnak \" içi ek');
+  t('kitaplık: kapak yalnız kapaklı kayıtlı anahtara', r.kp.join() === '1,0,0,0');
+}
+
+console.log(`\n${gecti} geçti, ${kaldi} kaldı`);
+fs.rmSync(GECICI, { recursive: true, force: true });
+process.exit(kaldi ? 1 : 0);

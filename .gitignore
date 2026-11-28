@@ -1,0 +1,24 @@
+# Kişisel veriler: açık depoya asla girmez
+kisi.json
+odalar.json
+odalar.json.*
+kitaplik.json
+ayarlar.json
+kota.json
+durum/
+gelen/
+agac/
+paylasim/
+veri/
+notlar/
+degerlendirme/
+telefon/veri.json
+DEVIR-NOTU-*.md
+araclar/mac-ofis.plist
+# Ağır ya da makineye özgü klasörler
+node_modules/
+venv/
+.venv/
+.DS_Store
+Thumbs.db
+desktop.ini

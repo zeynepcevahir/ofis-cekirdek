@@ -1,0 +1,6 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "ofis", "runtimeExecutable": "node", "runtimeArgs": ["sunucu.mjs"], "port": 3737 }
+  ]
+}

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Ofis · Mac'te açılışta arka planda başlatma (şablon).
+     {{ETIKET}}: ör. ayse.ofis (araclar/mac-dock-ofis.sh "*.ofis" ile biten etiketi arar)
+     {{NODE}}: `which node` çıktısı · {{OFIS}}: Ofis klasörünün tam yolu · {{EV}}: ev klasörünüz
+     Kurulu kopya: ~/Library/LaunchAgents/{{ETIKET}}.plist
+     Yüklemek: launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/{{ETIKET}}.plist
+     Kapatmak: launchctl bootout gui/$(id -u)/{{ETIKET}} ; sonra o dosyayı silin. -->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>{{ETIKET}}</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>{{NODE}}</string>
+        <string>{{OFIS}}/sunucu.mjs</string>
+    </array>
+    <key>WorkingDirectory</key>
+    <string>{{OFIS}}</string>
+    <key>RunAtLoad</key>
+    <true/>
+    <!-- Çökerse yeniden başlar; "zaten açık" (çıkış 0) olunca başlamaz. -->
+    <key>KeepAlive</key>
+    <dict>
+        <key>SuccessfulExit</key>
+        <false/>
+    </dict>
+    <key>ThrottleInterval</key>
+    <integer>30</integer>
+    <key>ProcessType</key>
+    <string>Background</string>
+    <key>StandardOutPath</key>
+    <string>{{EV}}/Library/Logs/Ofis.log</string>
+    <key>StandardErrorPath</key>
+    <string>{{EV}}/Library/Logs/Ofis.log</string>
+</dict>
+</plist>

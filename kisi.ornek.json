@@ -1,0 +1,20 @@
+{
+  "_aciklama": "Örnek kişisel ayar dosyası. Kendi Ofis'inizde bunu kisi.json adıyla kopyalayıp doldurun; kisi.json açık depoya girmez. Göreli yollar Ofis klasörüne göredir.",
+  "ad": "Ayşe",
+  "hitap": "Ayşe Hoca",
+  "yollar": {
+    "masaustu": "../..",
+    "site": "ornek/site"
+  },
+  "puanlama": { "baslik": "Puan karşılığı", "aciklama": "örnek tablo" },
+  "katAdlari": {
+    "01": "Fakülte", "02": "Dersler", "03": "Akademik Çalışmalar", "04": "Doktora", "05": "Kariyer", "06": "Kod & Dijital", "00": "Diğer"
+  },
+  "genelOnAdlar": ["Akademik", "Doktora", "Dersler", "Kod Projeleri", "Dijital", "Kariyer"],
+  "vekil": { "kalici": [], "vekilsiz": [] },
+  "tarama": {
+    "_aciklama": "araclar/cekirdege-aktar.mjs açık depoda bu sözcükleri, ad/hitabı, odalar.json oda adlarını ve bilgisayarın kullanıcı adını arar. 'serbest': oda adında geçse de genel sayılan sözcükler.",
+    "yasak": ["Soyadınız", "kurum-alan-adiniz.edu.tr"],
+    "serbest": ["Ofis", "Genel", "Akademik", "Doktora", "Dersler", "Dijital", "Kariyer", "Diğer"]
+  }
+}

@@ -1,0 +1,48 @@
+# Ofis
+
+Claude Code oturumlarını bir **ofis binası** gibi gösteren yerel pano. Claude masaüstü uygulamasındaki her kenar çubuğu grubu bir **oda**, her açık oturum bir **masa**. Hangi masada şu an çalışıldığını, hangisinin sizden cevap beklediğini, son tarihleri ve projelerin evrelerini tek bakışta görürsünüz.
+
+- **Yerel ve neredeyse salt okunur:** yalnız `http://localhost:3737` adresinde, yalnız sizin bilgisayarınızdan açılır. Oturumları değiştirmez; istediğinizde klasör açar ya da odanın yöneticisine not düşer.
+- **Claude kotası harcamaz:** yalnız diskteki kayıtları okur.
+- **Bağımlılık yok:** Node.js 20+ yeter; `npm install` gerekmez. 3B görünüm için three.js `arayuz/vendor/` içinde gelir.
+- **Görünümler:** 2B kat planı, 3B bina, akademik ağaç (evreler: tohum → filiz → yaprak → çiçek → meyve), proje ağacı, kitaplık (yayınlar BibTeX'ten), telefon özeti.
+- **İki bilgisayar:** Ofis klasörü OneDrive gibi eşitlenen bir yerdeyse Windows ve Mac aynı panoyu kullanır; her dosyayı tek bilgisayar yazar.
+
+## Kurulum
+
+En kolayı: [`KURULUM.md`](KURULUM.md) dosyasının içeriğini kendi Claude Code oturumunuza verin; Claude sizin için kurar.
+
+Elle denemek için:
+
+```bash
+git clone <bu deponun adresi> ofis && cd ofis
+cp kisi.ornek.json kisi.json
+cp ornek/odalar.json odalar.json && cp -r ornek/durum durum
+node sunucu.mjs
+```
+
+Sonra tarayıcıda `http://localhost:3737` adresini açın.
+
+## Kişisel ayarlar: `kisi.json`
+
+Adınız, hitap, masaüstü ve web sitesi yolları, kitaplıktaki puanlama başlığı, kat adları ve vekil odaları tek dosyada durur: `kisi.json`. Örneği: [`kisi.ornek.json`](kisi.ornek.json). `kisi.json` ve bütün kişisel veriler (`odalar.json`, `durum/`, `gelen/`, `veri/` …) `.gitignore` ile depodan uzak tutulur.
+
+## Testler
+
+```bash
+node araclar/devir-testi.mjs
+```
+
+## Yenilikler
+
+Sürüm notları: [`YENILIKLER.md`](YENILIKLER.md). Güncellemeyi kendi Ofis'inize uygulatmak için Claude'a "ofis-cekirdek'teki YENILIKLER.md'ye bak, benim Ofis'ime uygula" demeniz yeter.
+
+## Bilinen riskler
+
+- **Belgelenmemiş dosyalar:** `topla.mjs`, Claude masaüstü uygulamasının belgelenmemiş oturum dosyalarını okur (Windows'ta `%LOCALAPPDATA%\Claude-Data\…\claude-code-sessions`, Mac'te `~/Library/Application Support/Claude/…/claude-code-sessions`, ayrıca `~/.claude/projects`). **Uygulama güncellenince bozulabilir.** Pano bu durumda sessizce boş görünmez; üstte "Ofis'in kendisi:" uyarı şeridi çıkar.
+- **Klasör düzeni varsayımı:** Kat adları ve renkleri, masaüstündeki `NN Ad` biçimli klasörlerden ve OneDrive klasör renklerinden (`desktop.ini`) okunur. Bu düzen yoksa varsayılan renkler kullanılır.
+- **Eşitleme klasörüne git koymayın:** Bu depo (`.git`) OneDrive/Dropbox gibi eşitlenen bir klasörün içinde tutulmamalı; eşitlemeyi tıkar. Ofis'in kendisi eşitlenen klasörde durabilir, depo dışarıda kalır.
+
+## Lisans
+
+MIT. Ayrıntı: [`LICENSE`](LICENSE). three.js kendi MIT lisansıyla gelir.

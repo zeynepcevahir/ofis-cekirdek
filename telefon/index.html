@@ -1,0 +1,161 @@
+<title>Ofis · Cep</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Yerleşim: telefon önce; tek sütun — üstte özet şeridi, sonra Sıra sende, Son tarihler, katlara göre odalar. Ofis panosunun renkleri. */
+:root {
+  --zemin: #f4f0e8; --kagit: #fbf9f4; --cizgi: #e3dccf; --murekkep: #2e2a24; --soluk: #6b6357;
+  --sira: #c4622d; --sira-acik: #f6e3d6; --calisiyor: #3f9a6b; --bugun: #2f7f93; --tac: #9a6f1f; --devir: #b8322a;
+  --yazi: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --zemin: #1c1a17; --kagit: #26231f; --cizgi: #3a352e; --murekkep: #eee8dd; --soluk: #b3aa9b;
+  --sira: #ec8a5a; --sira-acik: #3d2a20; --calisiyor: #5cc28c; --bugun: #5fb4c8; --tac: #d9b25a; --devir: #e0685d; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --zemin: #1c1a17; --kagit: #26231f; --cizgi: #3a352e; --murekkep: #eee8dd; --soluk: #b3aa9b;
+  --sira: #ec8a5a; --sira-acik: #3d2a20; --calisiyor: #5cc28c; --bugun: #5fb4c8; --tac: #d9b25a; --devir: #e0685d; color-scheme: dark }
+body { background: var(--zemin); color: var(--murekkep); font: 15px/1.45 var(--yazi); }
+.sayfa { max-width: 640px; margin: 0 auto; padding-block: 18px 40px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid; gap: 22px; }
+header h1 { font-size: 1.5rem; margin: 0; letter-spacing: -.01em; }
+.tazelik { margin: 2px 0 0; color: var(--soluk); font-size: .85rem; }
+.tazelik.bayat { color: var(--sira); font-weight: 600; }
+.serit { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.serit span { background: var(--kagit); border: 1px solid var(--cizgi); border-radius: 999px; padding: 4px 11px; font-size: .85rem; font-variant-numeric: tabular-nums; }
+.serit b { font-weight: 700; }
+.serit .turuncu b { color: var(--sira); } .serit .kirmizi b { color: var(--devir); } .serit .yesil b { color: var(--calisiyor); }
+h2 { font-size: .78rem; text-transform: uppercase; letter-spacing: .08em; color: var(--soluk); margin: 0 0 8px; font-weight: 700; }
+h2.sira-baslik { color: var(--sira); }
+section { min-width: 0; }
+.liste { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.soru { background: var(--kagit); border: 1px solid var(--cizgi); border-left: 4px solid var(--sira); border-radius: 10px; padding: 10px 12px; }
+.soru .ust { display: flex; justify-content: space-between; gap: 10px; font-size: .82rem; color: var(--soluk); }
+.soru .ust b { color: var(--murekkep); }
+.soru p { margin: 4px 0 0; }
+.soru .metin { font-weight: 600; }
+.soru.odak { border-left-color: var(--bugun); }
+.soru .baglam { font-size: .85rem; color: var(--soluk); }
+.zaman { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.bos { color: var(--soluk); font-size: .9rem; margin: 0; }
+.tarihler li { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--cizgi); }
+.tarihler li:last-child { border-bottom: 0; }
+.gun { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.gun.yakin { color: var(--sira); } .gun.gecti { color: var(--devir); }
+.kat { display: grid; gap: 6px; }
+.kat h3 { display: flex; align-items: center; gap: 8px; margin: 6px 0 2px; font-size: .95rem; }
+.kat.acik h3 .no { color: #2e2a24; }
+.kat h3 .no { color: #fff; background: var(--kat); border-radius: 6px; padding: 1px 7px; font-size: .8rem; font-variant-numeric: tabular-nums; }
+details.oda { background: var(--kagit); border: 1px solid var(--cizgi); border-left: 4px solid var(--kat); border-radius: 10px; }
+details.oda summary { list-style: none; cursor: pointer; padding: 9px 12px; min-height: 44px; display: flex; align-items: center; gap: 8px; }
+details.oda summary::-webkit-details-marker { display: none; }
+details.oda summary:focus-visible { outline: 2px solid var(--bugun); outline-offset: 2px; border-radius: 8px; }
+.oda .ad { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.rozet { font-size: .75rem; font-weight: 700; border-radius: 999px; padding: 1px 8px; white-space: nowrap; }
+.rozet.sira { background: var(--sira-acik); color: var(--sira); }
+.rozet.calisan { color: var(--calisiyor); border: 1px solid currentColor; }
+.rozet.devir { color: var(--devir); border: 1px solid currentColor; }
+.rozet.sayi { color: var(--soluk); font-weight: 600; }
+.tac { color: var(--tac); font-size: .75rem; font-weight: 700; }
+.oda .ic { padding: 0 12px 11px; display: grid; gap: 6px; font-size: .9rem; }
+.oda dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; }
+.oda dt { color: var(--soluk); font-size: .8rem; padding-top: 1px; }
+.oda dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.oda ul { margin: 0; padding-left: 18px; color: var(--murekkep); }
+.son { color: var(--soluk); font-size: .8rem; }
+footer { color: var(--soluk); font-size: .8rem; }
+</style>
+
+<main class="sayfa" lang="tr">
+  <header>
+    <h1>Ofis</h1>
+    <p class="tazelik" id="tazelik">Yükleniyor…</p>
+    <div class="serit" id="serit"></div>
+  </header>
+  <section aria-labelledby="h-odak" id="odak-bolum" hidden><h2 id="h-odak">Bugünün odağı</h2><ul class="liste" id="odak"></ul></section>
+  <section aria-labelledby="h-sira"><h2 class="sira-baslik" id="h-sira">Sıra sende</h2><ul class="liste" id="sira"></ul></section>
+  <section aria-labelledby="h-agac" id="agac-bolum" hidden><h2 id="h-agac">Akademik ağaç</h2><ul class="liste tarihler" id="agac"></ul></section>
+  <section aria-labelledby="h-tarih"><h2 id="h-tarih">Yaklaşan son tarihler</h2><ul class="liste tarihler" id="tarihler"></ul></section>
+  <section aria-labelledby="h-oda"><h2 id="h-oda">Odalar</h2><div id="katlar" class="liste"></div></section>
+  <footer>Bilgisayardaki Ofis panosunun özeti. Sen "güncelle" dediğinde ya da belirlenen saatlerde yenilenir; canlı değildir. Panoda gizlediğin ya da ertelediğin sorular burada görünmez.</footer>
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+const kacis = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function goreli(t) {
+  if (!Number.isFinite(t)) return '—';
+  const dk = Math.round((Date.now() - t) / 6e4);
+  if (dk < 1) return 'az önce'; if (dk < 60) return `${dk} dk önce`;
+  const sa = Math.round(dk / 60); if (sa < 24) return `${sa} sa önce`;
+  return `${Math.round(sa / 24)} gün önce`;
+}
+// Kalan gün sayfa açıldığı ana göre hesaplanır (veri dosyası dünden kalmış olabilir).
+const gunFarki = t => { const d = new Date(t + 'T00:00:00'); const b = new Date(); b.setHours(0, 0, 0, 0); return Math.round((d - b) / 864e5); };
+const gunYazi = g => g < 0 ? `${-g} gün geçti` : g === 0 ? 'bugün' : g === 1 ? 'yarın' : `${g} gün`;
+const tarihYazi = s => /^\d{4}-\d\d-\d\d$/.test(s ?? '') ? new Date(s + 'T00:00:00').toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', weekday: 'short' }) : String(s ?? '');
+
+function ciz(v) {
+  const yas = Date.now() - Date.parse(v.olusturuldu);
+  const t = $('#tazelik');
+  const ot = Date.parse(v.olusturuldu);
+  t.textContent = Number.isFinite(ot) ? `Güncellendi: ${goreli(ot)} · ${new Date(ot).toLocaleString('tr-TR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : 'Güncellenme zamanı bilinmiyor';
+  t.classList.toggle('bayat', yas > 12 * 36e5);
+  if (yas > 12 * 36e5) t.textContent += ' · eski, Claude\'a "güncelle" yaz';
+
+  const s = [];
+  s.push(`<span class="turuncu"><b>${v.sira.length}</b> cevap bekliyor</span>`);
+  // Sayfa canlı değil: 15 dk'dan eskiyse "şu an" denmez.
+  s.push(`<span class="yesil"><b>${v.ozet.calisan}</b> ${yas > 15 * 6e4 ? 'güncellenirken çalışıyordu' : 'şu an çalışıyor'}</span>`);
+  s.push(`<span><b>${v.ozet.bugun}</b> bugün dokunulan</span>`);
+  s.push(`<span><b>${v.ozet.acikOturum}</b> açık oturum</span>`);
+  if (v.kota) s.push(`<span class="${v.kota.hafta >= 85 ? 'kirmizi' : ''}">kota <b>%${Math.round(v.kota.hafta)}</b>${v.kota.olculdu ? ` · ${goreli(Date.parse(v.kota.olculdu))} ölçüldü` : ''}</span>`);
+  $('#serit').innerHTML = s.join('');
+
+  $('#sira').innerHTML = (v.sira.length ? v.sira.map(x => `<li class="soru">
+      <div class="ust"><span><b>${kacis(x.oda)}</b> · ${x.yonetici ? '<span class="tac">yönetici</span> · ' : ''}${kacis(x.oturum)}</span><span class="zaman">${goreli(x.zaman)}</span></div>
+      <p class="metin">${x.tur === 'onay' ? '<span class="rozet devir">onay</span> ' : ''}${kacis(x.soru)}</p>${x.baglam ? `<p class="baglam">${kacis(x.baglam)}</p>` : ''}
+    </li>`).join('') : '<li class="bos">Açıkça cevap bekleyen soru yok.</li>')
+    + (v.belki ? `<li class="bos">Ayrıca ${v.belki} belki-soru (son cümlesi soru; nezaket sorusu olabilir).</li>` : '');
+
+  for (const x of v.sonTarihler) x.gun = gunFarki(x.tarih);
+  const tarihler = v.sonTarihler.filter(x => x.gun >= -3 && x.gun <= 30).sort((a, b) => a.gun - b.gun);
+  // Bugünün odağı: panoda seçilen en çok 3 oda, sıradaki işiyle
+  const odak = v.odalar.filter(o => o.odak);
+  $('#odak-bolum').hidden = !odak.length;
+  $('#odak').innerHTML = odak.map(o => `<li class="soru odak"><div class="ust"><span><b>★ ${kacis(o.ad)}</b></span>${o.sira ? `<span class="rozet sira">${o.sira} soru</span>` : ''}${o.sonTarih && gunFarki(o.sonTarih) >= -3 && gunFarki(o.sonTarih) <= 14 ? `<span class="rozet sayi">${gunYazi(gunFarki(o.sonTarih))}</span>` : ''}</div>${o.siradaki ? `<p class="baglam">${kacis(o.siradaki)}</p>` : ''}</li>`).join('');
+
+  // Akademik ağaç (03): evreye göre, olgundan filize; 30 günden eski dokunulmamışlar "uykuda"
+  const EVRE = [['olgun', 'olgunlaştı'], ['meyve', 'meyve veriyor'], ['cicek', 'çiçek açtı'], ['yaprak', 'yeşeriyor'], ['filiz', 'yeni dal']];
+  const ak = v.agac ?? [];
+  $('#agac-bolum').hidden = !ak.length;
+  $('#agac').innerHTML = EVRE.map(([k, ad]) => { const l = ak.filter(o => o.evre === k); return l.length ? `<li><span><b>${ad}</b><br><span class="son">${l.map(o => kacis(o.ad) + (o.uykuda ? ' (uykuda)' : '')).join(' · ')}</span></span><span class="gun">${l.length}</span></li>` : ''; }).join('');
+
+  $('#tarihler').innerHTML = tarihler.length ? tarihler.map(x => `<li>
+      <span><b>${kacis(x.oda)}</b><br><span class="son">${tarihYazi(x.tarih)}</span></span>
+      <span class="gun ${x.gun < 0 ? 'gecti' : x.gun <= 7 ? 'yakin' : ''}">${gunYazi(x.gun)}</span></li>`).join('')
+    : '<li class="bos">Önümüzdeki 30 günde son tarih yok.</li>';
+
+  const katlar = Object.entries(v.katlar);
+  $('#katlar').innerHTML = katlar.map(([no, k]) => {
+    const odalar = v.odalar.filter(o => o.kat === no);
+    const renk = /^#[0-9a-f]{6}$/i.test(k.renk ?? '') ? k.renk : '#9a9a9a';
+    const n = parseInt(renk.slice(1), 16), acik = (0.299 * (n >> 16) + 0.587 * (n >> 8 & 255) + 0.114 * (n & 255)) > 150;
+    return `<div class="kat${acik ? ' acik' : ''}" style="--kat:${renk}">
+      <h3><span class="no">${kacis(no)}</span>${kacis(k.ad)}</h3>
+      ${odalar.map(o => {
+        const rozet = [o.sira && `<span class="rozet sira">${o.sira} soru</span>`, o.calisan && `<span class="rozet calisan">çalışıyor</span>`,
+          o.devir && `<span class="rozet devir">devir</span>`, `<span class="rozet sayi">${o.oturum} masa</span>`].filter(Boolean).join('');
+        const satir = (ad, deger) => deger ? `<dt>${ad}</dt><dd>${kacis(deger)}</dd>` : '';
+        const ic = [satir('Sıradaki', o.siradaki), satir('Bekleyen', o.bekleyen), satir('Son tarih', o.sonTarih && tarihYazi(o.sonTarih)), satir('İlerleme', o.ilerleme)].join('');
+        return `<details class="oda"><summary><span class="ad">${o.odak ? '★ ' : ''}${kacis(o.ad)}${o.yonetici ? ' <span class="tac">· yönetici var</span>' : ''}</span>${rozet}</summary>
+          <div class="ic">${ic ? `<dl>${ic}</dl>` : ''}
+            ${o.isler.length ? `<ul>${o.isler.map(i => `<li>${kacis(i)}</li>`).join('')}</ul>${o.acikIs > o.isler.length ? `<span class="son">+${o.acikIs - o.isler.length} açık iş daha</span>` : ''}` : ''}
+            ${o.sonSenden ? `<span class="son">Son yazdığın: ${goreli(o.sonSenden)}</span>` : o.sonEtkinlik ? `<span class="son">Son etkinlik: ${goreli(o.sonEtkinlik)}</span>` : ''}
+          </div></details>`;
+      }).join('')}</div>`;
+  }).join('');
+}
+
+fetch('veri.json', { cache: 'no-store' }).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(ciz)
+  .catch(() => { $('#tazelik').textContent = 'Veri dosyası okunamadı. Claude\'a "güncelle" yaz.'; });
+</script>
