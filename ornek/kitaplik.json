@@ -1,0 +1,12 @@
+{
+  "_aciklama": "Uydurma örnek kitaplık eşlemesi. Künye ornek/site/yayinlar.bib'den gelir; burada raf, bölüm, kısa ad ve puanlama karşılığı (uak alanı) tutulur. Gerçeğini Ofis klasöründe kitaplik.json olarak yazın.",
+  "raflar": [
+    { "id": "kitaplar", "ad": "Kitaplar", "bolumler": [{ "id": "tez", "ad": "Tezden üretilenler" }, { "id": "telif", "ad": "Özgün" }] },
+    { "id": "makaleler", "ad": "Makaleler" }
+  ],
+  "yayinlar": {
+    "ornek2020kitap": { "raf": "kitaplar", "bolum": "tez", "kisaAd": "Örnek Kitap", "tur": "İnceleme", "rol": "Yazar", "uak": "kitap" },
+    "ornek2022makale": { "raf": "makaleler", "kisaAd": "Örnek Makale", "uak": { "madde": "1-a", "ad": "Uluslararası hakemli dergide makale", "puan": 20 } }
+  },
+  "ortakUak": { "kitap": { "madde": "4-a", "ad": "Ulusal yayınevinde özgün kitap", "puan": 25 } }
+}

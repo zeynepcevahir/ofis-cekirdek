@@ -475,6 +475,14 @@ body.agac-tam .kok-izi, body.agac-tam .kitaplik { display: none; }
 .kitaplik { margin-top: 14px; background: var(--kagit); border-radius: 14px; box-shadow: var(--golge); padding: 14px 18px 16px; scroll-margin-top: 10px; }
 .kitaplik > h2 { margin: 0 0 6px; font-size: 15px; }
 .kitaplik > h2 small { font-weight: 400; font-size: 12.5px; }
+.puan-ozeti { margin: 8px 0 12px; padding: 10px 12px; background: var(--zemin); border-left: 3px solid var(--tac); border-radius: 0 8px 8px 0; font-size: 13px; overflow-wrap: anywhere; }
+.puan-ozeti-baslik { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
+.puan-ozeti-baslik strong { font-size: 22px; font-variant-numeric: tabular-nums; }
+.puan-ozeti-baslik small { font-size: 12.5px; }
+.puan-ozeti details { margin-top: 5px; }
+.puan-ozeti summary { cursor: pointer; }
+.puan-ozeti p { margin: 8px 0 0; }
+.puan-ozeti ul { margin: 4px 0 0; padding-inline-start: 20px; }
 .raflar { display: flex; flex-wrap: wrap; gap: 14px 34px; align-items: flex-start; }
 .raf { margin-top: 10px; }
 .raf-ad { margin: 0 0 4px; font-size: 13px; font-weight: 600; color: var(--soluk); }

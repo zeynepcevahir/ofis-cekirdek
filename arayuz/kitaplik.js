@@ -2,12 +2,12 @@
 // Ansiklopedi maddeleri · Bildiri özetleri · Editörlük · Söyleşiler); boş raf çizilmez. Kitaplar rafı üç bölümlü
 // (Tezden üretilenler · Tenkitli neşir · Özgün); boş bölümde yalnız ince ayraç ve bölüm adı görünür.
 // Rafta yalnız sırtlar (renk gerçek kapağın baskın tonundan); tıklayınca rafın altında ayrıntı: kapak, künye, rol,
-// ISBN, bağlantı, tez işareti, puanlama karşılığı. Rafta puan ya da sayaç yok (raf adında yalnız adet).
+// ISBN, bağlantı, tez işareti, puanlama karşılığı. Sırtlarda puan yok; toplam puan rafların üstünde tek kutuda (Hoca'nın isteği, 28.11.2026).
 // Veri: GET /kitaplik.json (sunucu: kitaplik.mjs; künye web sitesinin yayinlar.bib'inden). ofis.js'nin kacis'ini kullanır.
 // ofis.js ağacı çizdikten sonra window.kitaplikCiz(kap) çağırır (ağaç kap.innerHTML'i her çizimde yeniler).
 (() => {
   const GUN = 864e5;
-  let veri = null, alindi = 0, yukleniyor = null, secili = null;
+  let veri = null, alindi = 0, yukleniyor = null, secili = null, puanAcik = false;
   const renkler = new Map(); // anahtar → { zemin, yazi } (kapaktan)
   // Kapaksız yayınların sırt rengi raf türünden (sakin, kâğıt paletine uyan tonlar)
   const RAF_RENGI = { kitaplar: '#6d4c3d', makaleler: '#4f6d7a', ansiklopedi: '#7a6a3a', bildiriler: '#5d6b52', editorluk: '#6b5670', soylesiler: '#57707a' };
@@ -103,6 +103,32 @@
     </div>`;
   }
 
+  function puanOzeti() {
+    const u = veri.uakToplam;
+    if (!u) return '';
+    const baslik = veri.puanlama?.baslik || 'ÜAK';
+    const maddePuani = m => m.sinir === null ? `${m.sayilan}` : `${m.sayilan} / ${m.sinir}`;
+    const dokum = u.maddeler.filter(m => m.madde !== null).map(m => `Madde ${m.madde}: ${maddePuani(m)}`).join(' · ');
+    const maddeler = u.maddeler.map(m => {
+      const ad = m.madde === null ? m.ad : `Madde ${m.madde}${m.ad ? ` · ${m.ad}` : ''}`;
+      const puan = m.ham === m.sayilan ? `${m.sayilan} puan` : `${m.ham} ham puan, ${m.sayilan} puan sayıldı`;
+      const kalemler = m.kalemler.map(k => `<li>${kacis(`${k.kisaAd}${k.madde ? ` · ${k.madde}` : ''} · ${k.puan} puan`)}
+        ${k.kosul ? `<span class="soluk">${kacis(`(${k.kosul})`)}</span>` : ''}</li>`).join('');
+      return `<p><b>${kacis(ad)}</b> · ${kacis(puan)}</p><ul>${kalemler}</ul>`;
+    }).join('');
+    return `<div class="puan-ozeti">
+      <div class="puan-ozeti-baslik"><strong>${kacis(`${baslik} toplamı: ${u.toplam} puan`)}</strong>
+        ${dokum ? `<small>${kacis(dokum)}</small>` : ''}
+        ${u.kosulluPuan ? `<small class="soluk">${kacis(`${u.kosulluPuan} puanı koşullu`)}</small>` : ''}</div>
+      <details${puanAcik ? ' open' : ''}>
+        <summary>${kacis('Puan dökümü')}</summary>
+        ${maddeler}
+        ${u.notlar.length ? `<ul class="soluk">${u.notlar.map(n => `<li>${kacis(n)}</li>`).join('')}</ul>` : ''}
+        <p class="soluk">${kacis('Bu toplam yalnız yayınları sayar; atıf, eğitim-öğretim, proje gibi maddeler ve 100/90 puan ile zorunlu koşullar burada denetlenmez.')}</p>
+      </details>
+    </div>`;
+  }
+
   function ciz(kap) {
     if (!veri) return;
     const agac = kap.querySelector('.agac:not(.proje-agaci)');
@@ -132,7 +158,7 @@
     const bolum = document.createElement('section');
     bolum.className = 'kitaplik'; bolum.id = 'kitaplik';
     bolum.setAttribute('aria-label', 'Kitaplık: yayımlanmış eserler');
-    bolum.innerHTML = `<h2 tabindex="-1">📚 Kitaplık <small class="soluk">· yayımlanmış ${yay.length} eser; sırta tıkla: kapak, künye, ${kacis(veri?.puanlama?.baslik || 'puan karşılığı')}</small></h2><div class="raflar">${raflar.map(rafHtml).join('')}</div>`;
+    bolum.innerHTML = `<h2 tabindex="-1">📚 Kitaplık <small class="soluk">· yayımlanmış ${yay.length} eser; sırta tıkla: kapak, künye, ${kacis(veri?.puanlama?.baslik || 'puan karşılığı')}</small></h2>${puanOzeti()}<div class="raflar">${raflar.map(rafHtml).join('')}</div>`;
     agac.after(bolum);
     // Ağacın dibinde kök izi: kitaplığa iner (metni her çizimde güncel)
     let iz = agac.querySelector('.kok-izi');
@@ -150,13 +176,14 @@
   }
 
   let sonOdak = null; // { yayin, tur }: kitaplıkta en son odaklanan denetim
-  const odakTuru = el => el.matches('.kitap-kapat') ? '.kitap-kapat' : el.matches('#kitap-ayrinti a') ? '#kitap-ayrinti a' : el.matches('.kitaplik > h2') ? '.kitaplik > h2' : null;
+  const odakTuru = el => ['.kitap-kapat', '#kitap-ayrinti a', '.kitaplik > h2', '.puan-ozeti summary'].find(s => el.matches(s)) ?? null;
   document.addEventListener('focusin', e => {
     const el = e.target;
     sonOdak = el.closest?.('.kitaplik') ? { yayin: el.dataset?.yayin ?? null, tur: odakTuru(el) } : null;
   });
   // Başka yere tıklamak (odaklanmayan bir yere de olsa) kaydı siler: yeniden çizim odağı kitaplığa geri çekmesin
   document.addEventListener('pointerdown', e => { if (!e.target.closest?.('.kitaplik')) sonOdak = null; }, true);
+  document.addEventListener('toggle', e => { if (e.target.matches('.puan-ozeti details')) puanAcik = e.target.open; }, true);
 
   function yenidenCiz() { const kap = document.querySelector('#bina'); if (kap) ciz(kap); }
 

@@ -2,13 +2,15 @@
 //
 // Ofis klasörü (OneDrive'da) kişisel verilerle birlikte çalışır. Açık depo OneDrive DIŞINDADIR
 // (Mac: ~/Projeler/ofis-cekirdek, Windows: C:\Projeler\ofis-cekirdek); .git OneDrive'a hiç girmez.
-// Bu betik yalnız İZİN LİSTESİNDEKİ genel dosyaları depoya kopyalar (cekirdek/ altındakiler depo köküne gider),
-// sonra depoda kişisel bilgi arar. Bir şey bulursa satırı gösterir ve 1 ile çıkar; --commit verilmişse commit yapılmaz.
+// Önce hedefteki kaydedilmemiş değişiklikleri denetler. --zorla bu denetimi atlar.
+// İzin listesindeki dosyaları geçici klasöre kopyalar ve orada tarar. Bulgu varsa hedefe dokunmadan 1 ile çıkar.
+// Tarama temizse hedefte .git dışındaki içerik yenilenir. cekirdek/ altındakiler depo köküne gider.
 //
 // Kullanım (Ofis klasöründe):
-//   node araclar/cekirdege-aktar.mjs                     → kopyala + tara
+//   node araclar/cekirdege-aktar.mjs                     → denetle + hazırla + tara + aktar
 //   node araclar/cekirdege-aktar.mjs --hedef <klasör>    → başka hedef
-//   node araclar/cekirdege-aktar.mjs --commit "mesaj"    → kopyala + tara + (temizse) commit
+//   node araclar/cekirdege-aktar.mjs --zorla             → hedefteki değişikliklerin denetimini atla
+//   node araclar/cekirdege-aktar.mjs --commit "mesaj"    → aktarım başarılıysa commit
 //   node araclar/cekirdege-aktar.mjs --tara <klasör>     → yalnız tara (depodaki pre-commit kancası bunu çağırır)
 //
 // Yasak sözcükler depoya YAZILMAZ: her çalışmada Ofis'teki kisi.json (ad, hitap, tarama.yasak) ve odalar.json
@@ -134,13 +136,9 @@ function onedriveIcinde(p) {
   const n = norm(path.resolve(p));
   return /onedrive/.test(n) || /[\\/]library[\\/]cloudstorage[\\/]/.test(n);
 }
-function kopyala(hedef) {
-  if (onedriveIcinde(hedef)) throw new Error(`Hedef OneDrive içinde (${hedef}). Depo OneDrive dışında olmalı.`);
-  fs.mkdirSync(hedef, { recursive: true });
-  // Depo yalnız bu betiğin ürünüdür: .git dışındaki her şey silinip yeniden yazılır (izin listesinden çıkan dosya kalmasın)
-  for (const g of fs.readdirSync(hedef)) if (g !== '.git') fs.rmSync(path.join(hedef, g), { recursive: true, force: true });
+function izinlileriKopyala(hazirlik) {
   const liste = [];
-  const kopya = (kaynak, goreli) => { const h = path.join(hedef, goreli); fs.mkdirSync(path.dirname(h), { recursive: true }); fs.copyFileSync(kaynak, h); liste.push(goreli); };
+  const kopya = (kaynak, goreli) => { const h = path.join(hazirlik, goreli); fs.mkdirSync(path.dirname(h), { recursive: true }); fs.copyFileSync(kaynak, h); liste.push(goreli); };
   for (const g of IZIN) {
     const k = path.join(BURASI, g);
     if (g.endsWith('/')) { for (const p of dosyalar(k)) kopya(path.join(k, p), path.join(g, p)); continue; }
@@ -152,7 +150,45 @@ function kopyala(hedef) {
   return liste;
 }
 
-function git(hedef, ...a) { return execFileSync('git', ['-C', hedef, ...a], { encoding: 'utf8' }).trim(); }
+function kopyala(hedef, zorla) {
+  if (onedriveIcinde(hedef)) throw new Error(`Hedef OneDrive içinde (${hedef}). Depo OneDrive dışında olmalı.`);
+  if (!zorla && fs.existsSync(path.join(hedef, '.git'))) {
+    const durum = git(hedef, '--no-optional-locks', 'status', '--porcelain');
+    if (durum) {
+      console.error(durum);
+      console.error('depoda kaydedilmemiş değişiklik var; önce commit edin ya da --zorla verin');
+      return null;
+    }
+  }
+
+  const geciciKok = os.tmpdir();
+  const gercekGeciciKok = fs.realpathSync(geciciKok);
+  if (onedriveIcinde(geciciKok) || onedriveIcinde(gercekGeciciKok)) {
+    throw new Error('Hazırlık klasörü OneDrive dışında olmalı.');
+  }
+  if (fs.existsSync(hedef)) {
+    const goreli = path.relative(fs.realpathSync(hedef), gercekGeciciKok);
+    if (!goreli || (!path.isAbsolute(goreli) && goreli !== '..' && !goreli.startsWith(`..${path.sep}`))) {
+      throw new Error('Hazırlık klasörü hedefin dışında olmalı.');
+    }
+  }
+
+  const hazirlik = fs.mkdtempSync(path.join(gercekGeciciKok, 'ofis-cekirdek-'));
+  try {
+    const liste = izinlileriKopyala(hazirlik);
+    if (!raporla(tara(hazirlik, BURASI))) return null;
+
+    // İzin listesinden çıkan dosyaları da kaldır, .git dizinini koru.
+    fs.mkdirSync(hedef, { recursive: true });
+    for (const g of fs.readdirSync(hedef)) if (g !== '.git') fs.rmSync(path.join(hedef, g), { recursive: true, force: true });
+    fs.cpSync(hazirlik, hedef, { recursive: true });
+    return liste;
+  } finally {
+    fs.rmSync(hazirlik, { recursive: true, force: true });
+  }
+}
+
+function git(hedef, ...a) { return execFileSync('git', ['-C', hedef, ...a], { encoding: 'utf8' }).trimEnd(); }
 function depoHazirla(hedef) {
   if (!fs.existsSync(path.join(hedef, '.git'))) git(hedef, 'init', '-b', 'main');
   // Commit kimliği depoya özgü ve nötr: genel git ayarındaki ad/e-posta geçmişe girmesin
@@ -173,11 +209,15 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     process.exit(raporla(tara(d, kaynak)) ? 0 : 1);
   }
   const hedef = path.resolve(arg('--hedef') ?? varsayilanHedef());
-  const liste = kopyala(hedef);
+  let zorla = false;
+  for (let i = 2; i < process.argv.length; i++) {
+    if (['--hedef', '--commit', '--tara'].includes(process.argv[i])) i++;
+    else if (process.argv[i] === '--zorla') zorla = true;
+  }
+  const liste = kopyala(hedef, zorla);
+  if (!liste) process.exit(1);
   console.log(`${liste.length} dosya kopyalandı → ${hedef}`);
   depoHazirla(hedef);
-  const temiz = raporla(tara(hedef, BURASI));
-  if (!temiz) process.exit(1);
   const mesaj = arg('--commit');
   if (mesaj) {
     git(hedef, 'add', '-A');

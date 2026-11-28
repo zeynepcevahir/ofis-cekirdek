@@ -443,7 +443,7 @@ t('hatalı wrap_up sonucu turu kapatmaz', !tb([A([{ type: 'tool_use', id: 'w9', 
   t('Windows: OneDrive kökü odası alt klasörü kapsar', o['kok']?.join() === 'f');
 }
 
-// Kitaplık: bib ayrıştırma, eşleme birleştirme, kapak yolu süzgeci (geçici site klasöründe)
+// Kitaplık: bib ayrıştırma, eşleme birleştirme, kapak yolu süzgeci ve ÜAK toplamı (geçici site klasöründe)
 {
   const SITE = path.join(GECICI, 'site'); fs.mkdirSync(path.join(SITE, 'images', 'kapak'), { recursive: true });
   fs.writeFileSync(path.join(SITE, 'yayinlar.bib'), `% yorum @book{yorumda, title={X}}
@@ -485,6 +485,31 @@ t('hatalı wrap_up sonucu turu kapatmaz', !tb([A([{ type: 'tool_use', id: 'w9', 
     t('kitaplık: yarım alan girintili sonraki kaydı yutmaz', p2.a2?.title === 'İkinci' && p2.a4?.title === 'Dördüncü' && !p2.a1 && !p2.a3); }
   t('kitaplık: tırnak içi ayraç ve # birleştirme', r.v.yayinlar.find(y => y.anahtar === 'k3')?.baslik === 'Tırnak \" içi ek');
   t('kitaplık: kapak yalnız kapaklı kayıtlı anahtara', r.kp.join() === '1,0,0,0');
+
+  const tees = ['t1', 't2', 't3', 't4', 't5', 't6'];
+  const tezler = ['g1', 'g2', 'g3', 'g4'];
+  const yayinlar = Object.fromEntries([
+    ...tees.map(ad => [ad, { raf: 'kitaplar', uak: 'tees' }]),
+    ...tezler.map(ad => [ad, { raf: 'kitaplar', uak: { madde: '3-g', puan: 3 } }]),
+    ['d1', { raf: 'kitaplar', uak: { madde: '3-d', puan: 17 } }],
+  ]);
+  fs.writeFileSync(path.join(SITE, 'yayinlar.bib'), Object.keys(yayinlar).map(ad => `@book{${ad}, title={${ad}}}`).join('\n'));
+  fs.writeFileSync(ESL, JSON.stringify({ raflar: [{ id: 'kitaplar' }], yayinlar,
+    ortakUak: { tees: { madde: '4-d', puan: 5 } }, uakKurallari: { sinirlar: [
+      // Dosyada madde sınırı önce yazılsa da hesap alt grup sınırıyla başlar.
+      { ad: 'Madde 3 toplamı', onEk: '3', enCok: 20 },
+      { ad: '3-g ve 3-h birlikte', maddeler: ['3-g', '3-h'], enCok: 5 },
+    ] } }));
+  const puanBetigi = `const k = await import(${JSON.stringify(pathToFileURL(path.join(KOK, 'kitaplik.mjs')).href)}); console.log(JSON.stringify(k.kitaplikVerisi().uakToplam));`;
+  const puan = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', puanBetigi],
+    { encoding: 'utf8', env: { ...process.env, OFIS_SITE: SITE, OFIS_KITAPLIK: ESL } }).trim());
+  const madde4 = puan?.maddeler.find(m => m.madde === '4');
+  t('kitaplık: altı ortak yayın toplamda tek kalem ve 5 puan', madde4?.sayilan === 5 && madde4.kalemler.length === 1 && madde4.kalemler[0].anahtarlar.join() === tees.join());
+  const madde3 = puan?.maddeler.find(m => m.madde === '3');
+  t('kitaplık: dört 3-g 12 puandan 5’e, madde 3 toplamı 22 puandan 20’ye kırpılır',
+    madde3?.ham === 29 && madde3.sayilan === 20 && madde3.sinir === 20 && madde3.kalemler.length === 5 && puan.toplam === 25 &&
+    puan.notlar.length === 2 && puan.notlar[0].startsWith('3-g ve 3-h birlikte:') && puan.notlar[0].includes('7 puan') &&
+    puan.notlar[1].startsWith('Madde 3 toplamı:') && puan.notlar[1].includes('2 puan'));
 }
 
 console.log(`\n${gecti} geçti, ${kaldi} kaldı`);

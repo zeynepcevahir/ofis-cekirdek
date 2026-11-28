@@ -1,6 +1,6 @@
 // Kitaplık: yayımlanmış eserler, türe göre raflarda (ağaç görünümünde ağacın altında).
 // Künye tek kaynaktan gelir: web sitesinin yayın listesi (kisi.json → yollar.site/yayinlar.bib).
-// kitaplik.json yalnız raf, bölüm, tez bağı, kısa ad, rol ve puanlama karşılığını (uak alanı) tutar (anahtar = bib kayıt anahtarı).
+// kitaplik.json raf, bölüm, tez bağı, kısa ad, rol, ÜAK karşılığı ve toplam puan kurallarını tutar (anahtar = bib kayıt anahtarı).
 // Kapaklar: <yollar.site>/images/kapak/<anahtar>.jpg (yalnız bib'de ve kitaplik.json'da olan anahtarlar sunulur).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -94,8 +94,74 @@ function kapakGercekYolu(anahtar) {
 }
 const kapakSurumu = anahtar => { const y = kapakGercekYolu(anahtar); try { return y ? Math.round(fs.statSync(y).mtimeMs) || 1 : 0; } catch { return 0; } };
 const bomsuz = t => t.charCodeAt(0) === 0xFEFF ? t.slice(1) : t; // Windows'ta "UTF-8 (BOM)" ile kaydedilmiş dosya
+const nesne = x => x && typeof x === 'object' && !Array.isArray(x);
+
+function uakToplami(yayinlar, esleme) {
+  const kurallar = esleme.uakKurallari ?? {};
+  const { sinirlar = [], kosullu = {}, maddeAdlari = {} } = kurallar;
+  if (!nesne(kurallar) || !Array.isArray(sinirlar) || !nesne(kosullu) || !nesne(maddeAdlari)) throw new Error('ÜAK kuralları geçersiz.');
+  const ortaklar = new Map(), gruplar = new Map(), notlar = [];
+  for (const y of yayinlar) {
+    if (!y.uak) continue;
+    const { madde, puan } = y.uak;
+    if (!Number.isFinite(puan) || puan < 0) throw new Error(`ÜAK puanı geçersiz: ${y.anahtar}`);
+    const ortak = esleme.yayinlar[y.anahtar].uak;
+    const ortakKalem = typeof ortak === 'string' ? ortaklar.get(ortak) : null;
+    if (ortakKalem) {
+      ortakKalem.anahtarlar.push(y.anahtar);
+      ortakKalem.kisaAd += ` · ${y.kisaAd}`;
+      continue;
+    }
+    const no = madde?.split('-')[0] || null;
+    const kosul = madde && Object.hasOwn(kosullu, madde) ? String(kosullu[madde]) : null;
+    const kalem = { anahtarlar: [y.anahtar], kisaAd: y.kisaAd, madde, puan, kosul };
+    if (typeof ortak === 'string') ortaklar.set(ortak, kalem);
+    if (!gruplar.has(no)) {
+      const ad = no === null ? 'ÜAK maddesi yok' : Object.hasOwn(maddeAdlari, no) ? String(maddeAdlari[no]) : '';
+      gruplar.set(no, { madde: no, ad, ham: 0, sayilan: 0, sinir: null, kalemler: [] });
+    }
+    const grup = gruplar.get(no);
+    grup.ham += puan;
+    grup.kalemler.push(kalem);
+  }
+
+  // Koşulsuz kalemler önce sayılır; koşullu puan sınırlar uygulandıktan sonra kalan tutardır.
+  const maddeler = [...gruplar.values()].sort((a, b) => a.madde === null ? 1 : b.madde === null ? -1 : Number(a.madde) - Number(b.madde));
+  const kalemler = maddeler.filter(g => g.madde !== null).flatMap(g => g.kalemler).sort((a, b) => Boolean(a.kosul) - Boolean(b.kosul));
+  const sayilan = new Map(kalemler.map(k => [k, k.puan]));
+  const kirp = (sinir, secilen) => {
+    let kalan = sinir.enCok, kirpilan = 0;
+    for (const kalem of secilen) {
+      const onceki = sayilan.get(kalem), yeni = Math.min(onceki, kalan);
+      sayilan.set(kalem, yeni);
+      kalan -= yeni;
+      kirpilan += onceki - yeni;
+    }
+    if (kirpilan > 0) notlar.push(`${sinir.ad}: ${sinir.enCok} puan sınırı nedeniyle ${kirpilan} puan toplam dışında kaldı.`);
+  };
+  for (const s of sinirlar) {
+    if (!nesne(s) || typeof s.ad !== 'string' || !Number.isFinite(s.enCok) || s.enCok < 0 ||
+        !(Array.isArray(s.maddeler) ? s.maddeler.every(m => typeof m === 'string') : typeof s.onEk === 'string' && /^\d+$/.test(s.onEk))) {
+      throw new Error('ÜAK puan sınırı geçersiz.');
+    }
+    if (Array.isArray(s.maddeler)) kirp(s, kalemler.filter(k => s.maddeler.includes(k.madde)));
+  }
+  for (const s of sinirlar) {
+    if (Array.isArray(s.maddeler)) continue;
+    const grup = gruplar.get(s.onEk);
+    if (!grup) continue;
+    grup.sinir = Math.min(grup.sinir ?? s.enCok, s.enCok);
+    kirp(s, kalemler.filter(k => k.madde.split('-')[0] === s.onEk));
+  }
+
+  for (const grup of maddeler) grup.sayilan = grup.kalemler.reduce((t, k) => t + (sayilan.get(k) ?? 0), 0);
+  const toplam = maddeler.reduce((t, g) => t + g.sayilan, 0);
+  const kosulluPuan = kalemler.reduce((t, k) => t + (k.kosul ? sayilan.get(k) : 0), 0);
+  return { toplam, maddeler, kosulluPuan, notlar };
+}
+
 // Hata olursa son sağlam veri korunur (hata alanıyla); hiç yoksa boş raflar.
-const hataylaDon = hata => onbellek ? { ...onbellek, hata } : { raflar: [], yayinlar: [], eksik: [], hata };
+const hataylaDon = hata => ({ ...(onbellek ?? { raflar: [], yayinlar: [], eksik: [] }), uakToplam: null, hata });
 // Kitaplık verisi: raflar ve her yayının birleşik kaydı. bib, eşleme ve kapak klasörü değişmedikçe yeniden okunmaz.
 export function kitaplikVerisi() {
   let st1 = null, st2, st3 = null;
@@ -115,7 +181,6 @@ export function kitaplikVerisi() {
     // OneDrive dosyası o an açılamıyorsa imza güncellenmez: bir sonraki istekte yeniden denenir
     try { bib = bibAyristir(bomsuz(fs.readFileSync(BIB, 'utf8'))); } catch (h) { return hataylaDon(`yayinlar.bib okunamadı: ${h.message}`); }
   }
-  const nesne = x => x && typeof x === 'object' && !Array.isArray(x);
   const ortak = nesne(esleme.ortakUak) ? esleme.ortakUak : {};
   // Raf ve bölüm kimlikleri tekilleştirilir (aynı kimlik iki kez yazılırsa yayın iki kez çizilmesin)
   const gorulenRaf = new Set();
@@ -145,7 +210,9 @@ export function kitaplikVerisi() {
   }
   // Raf içinde eskiden yeniye (yeni yayın sağa); aynı yılda tarihe, sonra ada göre
   yayinlar.sort((a, b) => (a.yil ?? 0) - (b.yil ?? 0) || String(a.tarih ?? '').localeCompare(String(b.tarih ?? '')) || a.kisaAd.localeCompare(b.kisaAd, 'tr'));
-  onbellek = { raflar, yayinlar, eksik, bibVar: !!st1, puanlama: { baslik: String(KISI.puanlama?.baslik ?? ''), aciklama: String(KISI.puanlama?.aciklama ?? '') } };
+  let uakToplam = null;
+  try { uakToplam = uakToplami(yayinlar, esleme); } catch (h) { console.error('kitaplık ÜAK toplamı:', h.message); }
+  onbellek = { raflar, yayinlar, eksik, bibVar: !!st1, puanlama: { baslik: String(KISI.puanlama?.baslik ?? ''), aciklama: String(KISI.puanlama?.aciklama ?? '') }, uakToplam };
   imza = yeniImza;
   return onbellek;
 }
