@@ -11,6 +11,7 @@
 //   node araclar/cekirdege-aktar.mjs --hedef <klasör>    → başka hedef
 //   node araclar/cekirdege-aktar.mjs --zorla             → hedefteki değişikliklerin denetimini atla
 //   node araclar/cekirdege-aktar.mjs --commit "mesaj"    → aktarım başarılıysa commit
+//   node araclar/cekirdege-aktar.mjs --yalniz <yol…>     → yalnız bu dosyaları (depodaki yollarıyla) aktar; öbürlerine dokunma
 //   node araclar/cekirdege-aktar.mjs --tara <klasör>     → çalışma klasörünü tara
 //   node araclar/cekirdege-aktar.mjs --indeks <depo>     → commit'e girecek içeriği tara (pre-commit kancası)
 //   node araclar/cekirdege-aktar.mjs --ileti <depo> <dosya> → commit iletisini tara (commit-msg kancası)
@@ -295,7 +296,7 @@ function gercekYol(p) {
 }
 const icinde = (ust, alt) => { const g = path.relative(ust, alt); return !g || (g !== '..' && !g.startsWith(`..${path.sep}`) && !path.isAbsolute(g)); };
 
-async function kopyala(hedef, zorla) {
+async function kopyala(hedef, zorla, yalniz = null) {
   const gHedef = gercekYol(hedef), gKaynak = gercekYol(BURASI);
   if (icinde(gHedef, gKaynak) || icinde(gKaynak, gHedef)) {
     console.error('hedef Ofis klasörünün kendisi ya da onunla iç içe; aktarım kişisel verileri silerdi. Hedef olarak ayrı bir depo klasörü verin.');
@@ -345,7 +346,19 @@ async function kopyala(hedef, zorla) {
 
   const hazirlik = fs.mkdtempSync(path.join(gercekGeciciKok, 'ofis-cekirdek-'));
   try {
-    const liste = izinlileriKopyala(hazirlik);
+    let liste = izinlileriKopyala(hazirlik);
+    if (yalniz) {
+      // Yalnız istenen dosyalar kalır, taranır ve hedefte üzerine yazılır; Ofis'te süren başka işler gitmez.
+      if (!fs.existsSync(path.join(hedef, '.git'))) { console.error('--yalniz yalnız var olan bir depoya aktarır'); return null; }
+      const goreliler = liste.map(p => p.split(path.sep).join('/'));
+      const istenen = [...new Set(yalniz.map(y => y.replace(/\\/g, '/').replace(/^\.\//, '')))];
+      const eksik = istenen.filter(y => !goreliler.includes(y));
+      if (eksik.length) { console.error(`izin listesinde ya da Ofis'te yok: ${eksik.join(', ')}`); return null; }
+      for (const p of dosyalar(hazirlik)) if (!istenen.includes(p)) fs.rmSync(path.join(hazirlik, p));
+      if (!raporla(klasoruTara(hazirlik, await yasakListesi(BURASI, kisi)))) return null;
+      for (const p of istenen) { const h = path.join(hedef, p); fs.mkdirSync(path.dirname(h), { recursive: true }); fs.copyFileSync(path.join(hazirlik, p), h); }
+      return istenen;
+    }
     if (!raporla(klasoruTara(hazirlik, await yasakListesi(BURASI, kisi)))) return null;
 
     // İzin listesinden çıkan dosyaları da kaldır, .git dizinini koru.
@@ -454,15 +467,17 @@ if (process.argv[1] && fs.existsSync(process.argv[1]) && fs.realpathSync(process
     process.exit(sonuc && raporla(sonuc) ? 0 : 1);
   }
   const hedef = path.resolve(arg('--hedef') ?? varsayilanHedef());
-  let zorla = false;
+  let zorla = false, yalniz = null;
   for (let i = 2; i < process.argv.length; i++) {
     if (['--hedef', '--commit', '--tara'].includes(process.argv[i])) i++;
     else if (process.argv[i] === '--zorla') zorla = true;
+    else if (process.argv[i] === '--yalniz') { yalniz = []; while (process.argv[i + 1] && !process.argv[i + 1].startsWith('--')) yalniz.push(process.argv[++i]); }
   }
+  if (yalniz && !yalniz.length) { console.error('Kullanım: --yalniz <depodaki yol> [<yol> …]'); process.exit(1); }
   const mesaj = arg('--commit');
   // Kanca kapalı olsa da ileti taransın; hedefe dokunmadan önce.
   if (mesaj) { const ileti = await iletiTara(hedef, mesaj, BURASI, false); if (!ileti || !raporla(ileti)) process.exit(1); }
-  const liste = await kopyala(hedef, zorla);
+  const liste = await kopyala(hedef, zorla, yalniz);
   if (!liste) process.exit(1);
   console.log(`${liste.length} dosya kopyalandı → ${hedef}`);
   depoHazirla(hedef);

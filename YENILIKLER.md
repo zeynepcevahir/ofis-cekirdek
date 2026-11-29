@@ -9,7 +9,8 @@ Her sürümde ne değişti, kendi Ofis'inize uygularken nelere dikkat etmeniz ge
   - Resmî PDF depoda yok; bağlantısı `kaynak` alanında.
   - Ofis eşikleri ve zorunlu koşulları denetlemez. Başvurudan önce resmî tabloyla karşılaştırın.
 - **Otomatik testler:** Her push'ta ve PR'da GitHub Actions üç test dosyasını Ubuntu, macOS ve Windows'ta, Node 20 ve 22 ile çalıştırır. README'de durum rozeti var.
-- **Tarama:** `tarama.depoAdresi`, deponun CI rozeti yolunu da (`/actions/workflows/<ad>.yml`) muaf tutar.
+- **Tarama:** `tarama.depoAdresi`, deponun CI rozeti yolunu da (`/actions/workflows/<ad>.yml`) muaf tutar. CI'daki `runner` gibi genel hesap adları yasak sayılmaz.
+- **Aktarım:** `--yalniz <yol…>` yalnız verilen dosyaları gönderir; Ofis'te süren yarım işler depoya gitmez.
 
 **Kendi Ofis'inize uygularken:** İlahiyat alanındaysanız `ornek/kitaplik.json`'daki `uakKurallari`'nı kendi `kitaplik.json`'unuza kopyalayın. Başka bir alandaysanız değerleri kendi tablonuza göre değiştirin.
 

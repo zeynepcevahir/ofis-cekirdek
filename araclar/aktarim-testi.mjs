@@ -106,6 +106,20 @@ await dene('aktarım: --commit iletisinde kişisel bilgi varsa commit yapılmaz'
   return kotu.status === 1 && /commit iletisi:1/.test(kotu.stdout) && commitYok && dokunulmadi && iyi.status === 0 && git(hedef, 'log', '-1', '--format=%s') === 'Genel düzeltme';
 });
 
+await dene('aktarım: --yalniz yalnız verilen dosyayı aktarır, öbürlerine dokunmaz', () => {
+  const kaynak = kaynakKur(), komut = betikli(kaynak);
+  yaz(kaynak, 'sunucu.mjs', '// ilk\n'); yaz(kaynak, 'topla.mjs', '// ilk\n');
+  const hedef = path.join(GECICI, 'yalniz');
+  const ilk = calistir(komut, ['--hedef', hedef, '--commit', 'ilk']);
+  yaz(kaynak, 'sunucu.mjs', '// yeni\n'); yaz(kaynak, 'topla.mjs', `// yarım iş ${SOYAD}\n`);
+  const r = calistir(komut, ['--hedef', hedef, '--yalniz', 'sunucu.mjs', '--commit', 'yalnız sunucu']);
+  const oku = ad => fs.readFileSync(path.join(hedef, ad), 'utf8');
+  const yok = calistir(komut, ['--hedef', hedef, '--yalniz', 'kisi.json']);
+  const yarim = calistir(komut, ['--hedef', hedef, '--yalniz', 'topla.mjs']);
+  return ilk.status === 0 && r.status === 0 && oku('sunucu.mjs') === '// yeni\n' && oku('topla.mjs') === '// ilk\n' &&
+    fs.existsSync(path.join(hedef, 'araclar', 'cekirdege-aktar.mjs')) && yok.status === 1 && yarim.status === 1 && oku('topla.mjs') === '// ilk\n';
+});
+
 // --- Atlatma yolları ------------------------------------------------------------------------------------
 const winYolu = ['C:', 'Users', 'masal'].join(ters + ters);
 const unixYolu = ['', 'home', 'masal', 'belge'].join('/');

@@ -418,7 +418,7 @@ t('hatalı wrap_up sonucu turu kapatmaz', !tb([A([{ type: 'tool_use', id: 'w9', 
   fs.writeFileSync(path.join(kayitKlasoru, `${cli}.jsonl`), satirlar.map(x => JSON.stringify(x)).join('\n') + '\n');
   const pay = path.join(GECICI, 'yonetici-paylasim');
   const calistir = () => execFileSync(process.execPath, ['--input-type=module', '-e', `const t = await import(${JSON.stringify(pathToFileURL(path.join(K4, 'topla.mjs')).href)}); const d = await import(${JSON.stringify(pathToFileURL(path.join(K4, 'devir.mjs')).href)}); d._test.yoneticiOzetleri(t.topla(), Date.now());`],
-    { encoding: 'utf8', env: { ...process.env, OFIS_MAKINE: 'windows', OFIS_YEREL: path.join(GECICI, 'yonetici-yerel'), OFIS_PAYLASIM: pay, LOCALAPPDATA: path.join(GECICI, 'LocalAppData2'), HOME: ev } });
+    { encoding: 'utf8', env: { ...process.env, OFIS_MAKINE: 'windows', OFIS_YEREL: path.join(GECICI, 'yonetici-yerel'), OFIS_PAYLASIM: pay, LOCALAPPDATA: path.join(GECICI, 'LocalAppData2'), HOME: ev, USERPROFILE: ev } }); // Windows'ta os.homedir() USERPROFILE'ı okur
   calistir();
   const oz = path.join(pay, 'yonetici', '03 Tez.md');
   const ic = fs.existsSync(oz) ? fs.readFileSync(oz, 'utf8') : '';
@@ -745,7 +745,9 @@ function panodaNot(kip, makine, { nabizYasi = kip === 'tek' && !makine ? null : 
   t('tarama: --indeks bulgu yalnız çalışma kopyasındaysa 0 döner', indeks().status === 0);
 
   const betik = path.join(KAYNAK, 'araclar', 'cekirdege-aktar.mjs');
-  const gitOrtami = { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: os.devNull };
+  // Windows'ta git os.devNull'u (\\.\nul) yapılandırma dosyası olarak okuyamıyor: boş bir geçici dosya kullanılır
+  const bosGitAyari = path.join(GECICI, 'bos.gitconfig'); fs.writeFileSync(bosGitAyari, '');
+  const gitOrtami = { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: bosGitAyari };
   for (const ad of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE',
     'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_CONFIG_COUNT',
     'GIT_CONFIG_PARAMETERS', 'OFIS_TARAMA_KISISIZ']) delete gitOrtami[ad];
