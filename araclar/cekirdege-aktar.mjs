@@ -83,7 +83,8 @@ async function yasakListesi(kaynak, kisi = kisiOku(kaynak)) {
     for (const w of new Set([n, n.replace(/ /g, '')])) if (w.length >= 3 && !serbest.has(w) && !s.has(w)) { s.add(w); sinirli.add(w); }
   };
   for (const x of [kisi?.ad, kisi?.hitap, ...yasak]) if (x) ekle(x);
-  const kullanici = os.userInfo().username; if (kullanici) ekle(kullanici);
+  // CI'daki "runner" gibi genel hesap adları yasak sayılmaz.
+  const kullanici = os.userInfo().username; if (kullanici && !GENEL_KULLANICI.test(kullanici)) ekle(kullanici);
   for (const o of odalar?.odalar ?? []) {
     for (const ad of [o.ad, o.kisaAd]) {
       if (!ad) continue;
@@ -150,7 +151,7 @@ function telefonSerbest([telefon]) {
   return /^[1-9]\d{0,2}0{7,}$/.test(haneler);
 }
 // Herkeste bulunan ya da örnek kullanıcı klasörleri
-const GENEL_KULLANICI = /^(kisi|kullanici|user|users|ad|shared|public|default|default user|all users|administrator|admin|runner)$/i;
+const GENEL_KULLANICI = /^(kisi|kullanici|user|users|ad|shared|public|default|default user|all users|administrator|admin|runner|runneradmin)$/i;
 const AC = String.raw`\s*[\[({<]\s*`, KAP = String.raw`\s*[\])}>]\s*`;
 const KALIPLAR = [
   ['e-posta', /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, ([m]) => /@(example\.(com|org)|ornek\.(com|org)|users\.noreply\.github\.com)$/i.test(m) || /^noreply@anthropic\.com$/i.test(m)],

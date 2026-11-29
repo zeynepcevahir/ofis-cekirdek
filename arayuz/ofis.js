@@ -903,3 +903,26 @@ $('#cekmece').addEventListener('change', async e => {
   }
   finally { if (s.isConnected) s.disabled = false; }
 });
+
+// Kısa yardım (başlığın yanındaki "?"): ilk kez açan biri için görünümler, renkler ve rozetler. Kalıcı olmayan
+// açılır panel (aria-expanded + aria-controls). Açılınca odak panel başlığına geçer; Esc, × ya da panel dışına
+// tıklamak kapatır. Esc ve × ile kapanınca odak düğmeye döner. Esc öbür katmanlardan (çekmece, kitap, ağaç odağı) önce gelir.
+{
+  const dugme = $('#yardim-dugme'), panel = $('#yardim-panel');
+  const yardimAc = acik => {
+    panel.hidden = !acik;
+    dugme.setAttribute('aria-expanded', String(acik));
+    if (acik) panel.querySelector('#yardim-baslik')?.focus();
+  };
+  const yardimKapat = (odakla = true) => { if (panel.hidden) return; yardimAc(false); if (odakla) dugme.focus(); };
+  if (dugme && panel) {
+    dugme.addEventListener('click', () => (panel.hidden ? yardimAc(true) : yardimKapat()));
+    panel.querySelector('.yardim-kapat')?.addEventListener('click', () => yardimKapat());
+    window.addEventListener('keydown', e => {
+      if (e.key !== 'Escape' || panel.hidden) return;
+      e.preventDefault(); e.stopImmediatePropagation(); yardimKapat();
+    }, true);
+    // Dışarı tıklama kapatır; odak tıklanan yerde kalır
+    document.addEventListener('click', e => { if (!panel.hidden && !e.target.closest?.('#yardim-panel, #yardim-dugme')) yardimKapat(false); });
+  }
+}

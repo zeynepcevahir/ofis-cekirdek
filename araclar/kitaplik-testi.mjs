@@ -15,18 +15,22 @@ for (const f of ['kitaplik.mjs', 'kisi.mjs']) fs.copyFileSync(path.join(KAYNAK, 
 const SITE = path.join(GECICI, 'site');
 fs.mkdirSync(path.join(SITE, 'images', 'kapak'), { recursive: true });
 const ESL = path.join(GECICI, 'kitaplik.json');
+const DOC = path.join(GECICI, 'docentlik.json'); // her durumda yazılır ya da silinir
 
 let gecti = 0, kaldi = 0;
 const t = (ad, v) => { v ? gecti++ : kaldi++; console.log(v ? 'GEÇTİ' : 'KALDI', ad); };
 
-const betik = `const k = await import(${JSON.stringify(pathToFileURL(path.join(KOK, 'kitaplik.mjs')).href)}); const v = k.kitaplikVerisi(); console.log(JSON.stringify({ u: v.uakToplam, y: v.yayinlar }));`;
+const betik = `const k = await import(${JSON.stringify(pathToFileURL(path.join(KOK, 'kitaplik.mjs')).href)}); const v = k.kitaplikVerisi(); console.log(JSON.stringify({ u: v.uakToplam, y: v.yayinlar, d: v.docentlik ?? null, h: v.hata ?? null }));`;
 // Her durum ayrı süreçte (modülün önbelleği dosya zamanına bakar; aynı milisaniyede yazılan iki dosya karışmasın)
-function hesapla(esleme) {
+// docentlik: nesne → JSON olarak yazılır; metin → olduğu gibi (bozuk dosya denemesi); undefined → dosya yok
+function hesapla(esleme, docentlik) {
   const adlar = Object.keys(esleme.yayinlar ?? {});
   fs.writeFileSync(path.join(SITE, 'yayinlar.bib'), adlar.map(ad => `@book{${ad}, title={${ad}}, year={2025}}`).join('\n'));
   fs.writeFileSync(ESL, JSON.stringify({ raflar: [{ id: 'r' }], ...esleme }));
+  if (docentlik === undefined) fs.rmSync(DOC, { force: true });
+  else fs.writeFileSync(DOC, typeof docentlik === 'string' ? docentlik : JSON.stringify(docentlik));
   return JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', betik],
-    { encoding: 'utf8', env: { ...process.env, OFIS_SITE: SITE, OFIS_KITAPLIK: ESL, OFIS_KISI: path.join(GECICI, 'yok.json') }, stdio: ['ignore', 'pipe', 'ignore'] }).trim());
+    { encoding: 'utf8', env: { ...process.env, OFIS_SITE: SITE, OFIS_KITAPLIK: ESL, OFIS_DOCENTLIK: DOC, OFIS_KISI: path.join(GECICI, 'yok.json') }, stdio: ['ignore', 'pipe', 'ignore'] }).trim());
 }
 const kalemBul = (u, anahtar) => u?.maddeler.flatMap(m => m.kalemler).find(k => k.anahtarlar.includes(anahtar));
 
@@ -102,7 +106,37 @@ const kalemBul = (u, anahtar) => u?.maddeler.flatMap(m => m.kalemler).find(k => 
     const u = v.uakToplam;
     t('gerçek kitaplık: toplam = kesin + koşullu, sayılar sonlu', [u.toplam, u.sonrasi, u.bekleyenPuan, u.kosulluPuan].every(Number.isFinite) && u.kesin === u.toplam - u.kosulluPuan);
     t('gerçek kitaplık: doktora sonrası toplamı aşmaz', u.sonrasi <= u.toplam);
+    if (u.yayin && u.yayinDisi) t('gerçek kitaplık: yayın + yayın dışı = toplam', Math.abs(u.yayin.toplam + u.yayinDisi.toplam - u.toplam) < 0.01 && Math.abs(u.yayin.kesin + u.yayinDisi.kesin - u.kesin) < 0.01);
   } else console.log('ATLANDI gerçek kitaplık (yayinlar.bib ya da kayıt yok)');
+}
+
+// 9. Doçentlik takibi (docentlik.json; uydurma veri): yoksa eski davranış, kalemler yayınlarla aynı kurallarla katılır
+{
+  const yayinlar = { y1: { raf: 'r', donem: 'sonra', uak: { madde: '4-c', puan: 10 } } };
+  const kurallar = { sinirlar: [{ ad: 'Madde 5 toplamı', onEk: '5', enCok: 10 }, { ad: 'Madde 9 toplamı', onEk: '9', enCok: 6 }] };
+  const yok = hesapla({ yayinlar, uakKurallari: kurallar });
+  t('docentlik.json yoksa eski davranış (yalnız yayınlar, docentlik alanı yok)', yok.u?.toplam === 10 && yok.u.kesin === 10 && yok.d === null && yok.h === null && yok.u.yayinDisi.toplam === 0);
+  const kalem = (madde, puan, ek = {}) => ({ ad: `Deneme ${madde}`, madde, puan, donem: 'sonra', kosul: null, temkinli: null, dogrulanmadi: false, not: null, ...ek });
+  const doc = { guncellendi: '2030-01-01', kaynak: 'deneme', kalemler: [kalem('5-a', 8), kalem('5-b', 7), kalem('9-a', 2)],
+    kosullar: [{ ad: 'Koşul A', durum: 'tamam', detay: 'x' }, { ad: 'Koşul B', durum: 'eksik' }, { ad: 'Koşul C', durum: 'bilinmiyor' }],
+    ozet: { temkinli: 1, temkinliSonrasi: 2, genis: 3, genisSonrasi: 4 } };
+  const v = hesapla({ yayinlar, uakKurallari: kurallar }, doc);
+  const m5 = v.u?.maddeler.find(m => m.madde === '5');
+  t('yayın dışı kalemler madde tavanıyla katılır (8 + 7 → 10)', m5?.ham === 15 && m5.sayilan === 10 && m5.sinir === 10 && v.u.notlar.some(n => n.includes('Madde 5 toplamı')));
+  t('yayın ve yayın dışı alt toplamları ayrı (10 + 12 = 22)', v.u?.toplam === 22 && v.u.yayin.kesin === 10 && v.u.yayinDisi.kesin === 12 && v.u.sonrasi === 22);
+  t('koşullar ve özet yanıta geçer (bilinmeyen durum → belirsiz)', v.d?.guncellendi === '2030-01-01' && v.d.kosullar.map(k => k.durum).join() === 'tamam,eksik,belirsiz' && v.d.ozet.temkinli === 1 && v.d.hata === null);
+  // donem=once doktora sonrasına girmez; temkinli sayı/metin ve doğrulanmamış kalem bekleyene geçer; koşullu kalem kesine girmez
+  const d2 = { kalemler: [kalem('5-a', 3, { donem: 'once' }), kalem('7-c', 5, { temkinli: 0, kosul: 'Belge gelirse' }), kalem('7-c', 4, { temkinli: 1 }),
+    kalem('7-a', 6, { temkinli: 'Sayılması belirsiz.' }), kalem('7-b', 2, { dogrulanmadi: true, temkinli: 2 }), kalem('9-a', 2, { kosul: 'Ek sayılırsa' })] };
+  const w = hesapla({ yayinlar: {}, uakKurallari: kurallar }, d2).u;
+  t('donem=once toplama girer, doktora sonrasına girmez', w?.toplam === 6 && w.sonrasi === 3);
+  t('temkinli 0 + koşul → bekleyen, koşullu değil; temkinli 1 → 1 sayılır, 3 bekler', w?.yayinDisi.bekleyenPuan === 5 + 3 + 6 + 2 && w.kosulluPuan === 2 && w.kesin === 4);
+  t('temkinli metin ve doğrulanmamış kalem → puanın tamamı bekler', w?.maddeler.find(m => m.madde === '7')?.sayilan === 1);
+  // Bozuk dosya Kitaplık'ı düşürmez
+  const b = hesapla({ yayinlar }, '{ bozuk json');
+  t('bozuk docentlik.json → yayınlar sayılır, hata docentlik alanında', b.u?.toplam === 10 && b.y.length === 1 && b.h === null && /bozuk/.test(b.d?.hata ?? '') && b.d.kosullar.length === 0);
+  const g = hesapla({ yayinlar }, { kalemler: [kalem('5-a', 2), { ad: 'maddesiz', puan: 3 }, kalem('5-b', -1)], kosullar: 'yok' });
+  t('geçersiz kalemler atlanır, geçerli olan sayılır', g.u?.toplam === 12 && /2 kalem geçersiz/.test(g.d?.hata ?? '') && g.d.kosullar.length === 0);
 }
 
 console.log(`\n${gecti} geçti, ${kaldi} kaldı`);

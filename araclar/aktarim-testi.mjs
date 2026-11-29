@@ -20,7 +20,9 @@ const dene = async (ad, is) => { try { t(ad, await is()); } catch (h) { t(`${ad}
 const SOYAD = 'Masalkuzgun';
 const KULLANICI = ['mk', 'zg'].join('-');
 const ters = '\\';
-const gitOrtami = { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: os.devNull };
+// Genel git ayarı yerine boş bir dosya: Windows'ta git os.devNull'u (\\.\nul) ayar dosyası olarak okuyamaz.
+const BOS_AYAR = path.join(GECICI, 'bos.gitconfig'); fs.writeFileSync(BOS_AYAR, '');
+const gitOrtami = { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: BOS_AYAR };
 for (const ad of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_CONFIG_COUNT', 'GIT_CONFIG_PARAMETERS', 'OFIS_TARAMA_KISISIZ']) delete gitOrtami[ad];
 
 function yaz(kok, goreli, icerik) {

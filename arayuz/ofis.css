@@ -493,6 +493,16 @@ body.agac-tam .kok-izi, body.agac-tam .kitaplik { display: none; }
 .puan-ozeti summary { cursor: pointer; }
 .puan-ozeti p { margin: 8px 0 0; }
 .puan-ozeti ul { margin: 4px 0 0; padding-inline-start: 20px; }
+/* Doçentlik takibi (docentlik.json): yayın / yayın dışı alt satırı ve zorunlu koşullar listesi */
+.puan-ozeti-baslik .puan-alt { flex-basis: 100%; color: var(--murekkep); }
+.puan-kosullar { margin-top: 8px; }
+.puan-kosullar ul { list-style: none; padding-inline-start: 0; }
+.puan-kosullar li { margin: 2px 0; padding-inline-start: 20px; text-indent: -20px; }
+.puan-kosullar li small { font-size: 12px; }
+.kosul-im { display: inline-block; width: 16px; text-indent: 0; text-align: center; font-weight: 700; }
+.kosul-tamam .kosul-im { color: var(--calisiyor); }
+.kosul-eksik .kosul-im { color: var(--devir); }
+.kosul-belirsiz .kosul-im { color: var(--uyari); }
 .raflar { display: flex; flex-wrap: wrap; gap: 14px 26px; align-items: flex-end; }
 .raf { margin-top: 10px; min-width: 0; max-width: 100%; }
 .raf-ad { margin: 0 0 4px; font-size: 13px; font-weight: 600; color: var(--soluk); }
