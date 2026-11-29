@@ -2,6 +2,11 @@
 
 Her sürümde ne değişti, kendi Ofis'inize uygularken nelere dikkat etmeniz gerekir? En yeni sürüm en üstte.
 
+## 0.3.1 · 2026-11-29 · Codex denetimi düzeltmeleri
+
+- **CI'da gizlilik taraması:** Her push'ta ve PR'da dosyalar, commit'lerin eklediği satırlar, iletiler ve yazar/commit'leyen bilgisi genel kalıplarla taranır (`cekirdege-aktar.mjs --ci`). Yazar e-postası GitHub noreply olmalı. Birleştirme commit'leri, ikili dosyalar ve sonradan silinen dosyaların adları da geçmişte taranır. PR'larda tarayıcı taban commit'ten alınır. Kişisel yasak liste CI'da yoktur; o iş yerel kancada kalır.
+- **`--yalniz` commit'i:** Yalnız verilen yollar stage edilir ve commit'e girer; `--zorla` ile birlikte kullanılsa da hedefteki başka değişiklikler commit dışında kalır. Hedefte sembolik bağ ya da depo dışına çıkan yol, `.git` bağı ya da süren bir birleştirme varsa aktarım durur. Yollar desen değil, düz ad sayılır.
+
 ## 0.3.0 · 2026-11-29 · Kitaplık doçentlik takibine bağlandı, hasat dalı, yardım paneli
 
 - **Kitaplık doçentlik takibine bağlandı** (`docentlik.json`, isteğe bağlı; örneği `ornek/docentlik.json`):

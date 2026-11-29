@@ -120,6 +120,70 @@ await dene('aktarım: --yalniz yalnız verilen dosyayı aktarır, öbürlerine d
     fs.existsSync(path.join(hedef, 'araclar', 'cekirdege-aktar.mjs')) && yok.status === 1 && yarim.status === 1 && oku('topla.mjs') === '// ilk\n';
 });
 
+await dene('aktarım: --zorla --yalniz commit\'e yalnız verilen dosyayı alır', () => {
+  const kaynak = kaynakKur(), komut = betikli(kaynak);
+  yaz(kaynak, 'sunucu.mjs', '// ilk\n'); yaz(kaynak, 'topla.mjs', '// ilk\n');
+  const hedef = path.join(GECICI, 'yalniz-zorla');
+  calistir(komut, ['--hedef', hedef, '--commit', 'ilk']);
+  yaz(hedef, 'topla.mjs', '// hedefte yerel değişiklik\n');
+  yaz(hedef, 'yerel.txt', 'commit edilmemeli\n');
+  yaz(kaynak, 'sunucu.mjs', '// yeni\n');
+  const r = calistir(komut, ['--hedef', hedef, '--zorla', '--yalniz', 'sunucu.mjs', '--commit', 'yalnız sunucu']);
+  const degisen = git(hedef, 'show', '--name-only', '--format=', 'HEAD');
+  const durum = git(hedef, 'status', '--porcelain');
+  return r.status === 0 && degisen === 'sunucu.mjs' && /topla\.mjs/.test(durum) && /yerel\.txt/.test(durum);
+});
+await dene('aktarım: --yalniz hedefteki sembolik bağ üzerinden depo dışına yazmaz', () => {
+  const kaynak = kaynakKur(), komut = betikli(kaynak);
+  yaz(kaynak, path.join('arayuz', 'ofis.js'), '// ilk\n');
+  const hedef = path.join(GECICI, 'bagli');
+  calistir(komut, ['--hedef', hedef, '--commit', 'ilk']);
+  const dis = path.join(GECICI, 'depo-disi'); fs.mkdirSync(dis);
+  fs.rmSync(path.join(hedef, 'arayuz'), { recursive: true });
+  try { fs.symlinkSync(dis, path.join(hedef, 'arayuz'), 'junction'); } catch { return true; } // bağ kurulamıyorsa (izin) sınanamaz
+  yaz(kaynak, path.join('arayuz', 'ofis.js'), '// yeni\n');
+  const r = calistir(komut, ['--hedef', hedef, '--zorla', '--yalniz', 'arayuz/ofis.js']);
+  return r.status === 1 && /sembolik bağ/.test(r.stderr) && !fs.existsSync(path.join(dis, 'ofis.js'));
+});
+
+await dene('aktarım: --yalniz bağlı ara klasörde depo dışına klasör açmaz, sabit bağlı dosyayı değiştirmez', () => {
+  const kaynak = kaynakKur(), komut = betikli(kaynak);
+  yaz(kaynak, 'sunucu.mjs', '// ilk\n'); yaz(kaynak, path.join('arayuz', 'vendor', 'a.js'), '// ilk\n');
+  const hedef = path.join(GECICI, 'bagli2');
+  calistir(komut, ['--hedef', hedef, '--commit', 'ilk']);
+  const dis = path.join(GECICI, 'depo-disi2'); fs.mkdirSync(dis);
+  fs.rmSync(path.join(hedef, 'arayuz'), { recursive: true });
+  let bagVar = true; try { fs.symlinkSync(dis, path.join(hedef, 'arayuz'), 'junction'); } catch { bagVar = false; }
+  const disDosya = yaz(GECICI, 'dis-sunucu.mjs', '// dışarıdaki dosya\n');
+  fs.rmSync(path.join(hedef, 'sunucu.mjs')); fs.linkSync(disDosya, path.join(hedef, 'sunucu.mjs'));
+  yaz(kaynak, 'sunucu.mjs', '// yeni\n');
+  const r1 = bagVar ? calistir(komut, ['--hedef', hedef, '--zorla', '--yalniz', 'arayuz/vendor/a.js']) : { status: 1 };
+  const r2 = calistir(komut, ['--hedef', hedef, '--zorla', '--yalniz', 'sunucu.mjs']);
+  return r1.status === 1 && !fs.existsSync(path.join(dis, 'vendor')) && r2.status === 0 &&
+    fs.readFileSync(disDosya, 'utf8') === '// dışarıdaki dosya\n' && fs.readFileSync(path.join(hedef, 'sunucu.mjs'), 'utf8') === '// yeni\n';
+});
+await dene('aktarım: --yalniz yolları desen değil düz ad sayılır', () => {
+  const kaynak = kaynakKur(), komut = betikli(kaynak);
+  yaz(kaynak, path.join('cekirdek', 'belge', '[ab].md'), 'ilk\n'); yaz(kaynak, path.join('cekirdek', 'belge', 'a.md'), 'ilk\n');
+  const hedef = path.join(GECICI, 'desen');
+  calistir(komut, ['--hedef', hedef, '--commit', 'ilk']);
+  yaz(hedef, path.join('belge', 'a.md'), 'yerel değişiklik\n');
+  yaz(kaynak, path.join('cekirdek', 'belge', '[ab].md'), 'yeni\n');
+  const r = calistir(komut, ['--hedef', hedef, '--zorla', '--yalniz', 'belge/[ab].md', '--commit', 'desen']);
+  return r.status === 0 && git(hedef, '-c', 'core.quotePath=false', 'show', '--name-only', '--format=', 'HEAD') === 'belge/[ab].md' &&
+    /belge\/a\.md/.test(git(hedef, 'status', '--porcelain'));
+});
+await dene('aktarım: --yalniz kancayı core.fileMode=false iken de çalıştırılabilir kaydeder', () => {
+  const kaynak = kaynakKur(), komut = betikli(kaynak);
+  yaz(kaynak, 'sunucu.mjs', '// ilk\n');
+  const hedef = path.join(GECICI, 'kip');
+  calistir(komut, ['--hedef', hedef, '--commit', 'ilk']);
+  git(hedef, 'config', 'core.fileMode', 'false'); git(hedef, 'config', 'core.hooksPath', '.git/kanca-yok');
+  yaz(kaynak, path.join('cekirdek', '.githooks', 'commit-msg'), '#!/bin/sh\nexit 0\n');
+  const r = calistir(komut, ['--hedef', hedef, '--yalniz', '.githooks/commit-msg', '--commit', 'kanca']);
+  return r.status === 0 && git(hedef, 'ls-tree', 'HEAD', '.githooks/commit-msg').startsWith('100755');
+});
+
 // --- Atlatma yolları ------------------------------------------------------------------------------------
 const winYolu = ['C:', 'Users', 'masal'].join(ters + ters);
 const unixYolu = ['', 'home', 'masal', 'belge'].join('/');
@@ -231,6 +295,87 @@ await dene('kişisiz tarama: OFIS_TARAMA_KISISIZ geçici klasör dışındaki de
   const ret = calistir(BETIK, ['--indeks', depo], disari);
   const gec = calistir(BETIK, ['--indeks', depo], { ...gitOrtami, OFIS_TARAMA_KISISIZ: '1' });
   return ret.status === 1 && /yalnız geçici klasördeki/.test(ret.stderr) && gec.status === 0;
+});
+
+// --- CI taraması (kişisel liste olmadan) -----------------------------------------------------------------
+const NOREPLY = ['x', 'users.noreply.github.com'].join('@');
+function ciDeposu() {
+  const d = depoKur(`ci${++sayac}`);
+  git(d, 'config', 'user.name', 'Ofis katkıcıları'); git(d, 'config', 'user.email', NOREPLY);
+  return d;
+}
+const ciCommit = (d, ileti, ...ek) => git(d, ...ek, '-c', 'core.hooksPath=.git/kanca-yok', 'commit', '-q', '--no-gpg-sign', '--allow-empty', '-m', ileti);
+const ci = (d, ...a) => calistir(BETIK, ['--ci', d, ...a]);
+await dene('CI: temiz geçmiş geçer; noreply olmayan yazar e-postası yakalanır', () => {
+  const d = ciDeposu();
+  yaz(d, 'a.txt', 'genel\n'); git(d, 'add', '-A'); ciCommit(d, 'ilk');
+  const temiz = ci(d);
+  ciCommit(d, 'ikinci', '-c', `user.email=${['kuzgun', 'masalkurum.edu.tr'].join('@')}`);
+  const kotu = ci(d);
+  return temiz.status === 0 && kotu.status === 1 && /noreply olmayan e-posta/.test(kotu.stdout);
+});
+await dene('CI: sonradan silinen satır ve iletideki kullanıcı yolu geçmişte yakalanır; aralık kapsamı daraltır', () => {
+  const d = ciDeposu();
+  const tel = ['0532', '111', '22', '33'].join(' ');
+  yaz(d, 'a.txt', `ara ${tel}\n`); git(d, 'add', '-A'); ciCommit(d, 'ilk');
+  const ilk = git(d, 'rev-parse', 'HEAD');
+  yaz(d, 'a.txt', 'genel\n'); git(d, 'add', '-A'); ciCommit(d, `düzelt ${['', 'Users', 'masal'].join('/')}`);
+  const son = git(d, 'rev-parse', 'HEAD');
+  yaz(d, 'b.txt', 'genel\n'); git(d, 'add', '-A'); ciCommit(d, 'temiz');
+  const hepsi = ci(d);
+  const dar = ci(d, '--aralik', `${son}..HEAD`);
+  const bilinmeyen = ci(d, '--aralik', `${'0'.repeat(40)}..${git(d, 'rev-parse', 'HEAD')}`);
+  return hepsi.status === 1 && /telefon/.test(hepsi.stdout) && /kullanıcı yolu/.test(hepsi.stdout) &&
+    dar.status === 0 && bilinmeyen.status === 1 && /bütün geçmiş/.test(bilinmeyen.stdout) && !!ilk;
+});
+
+await dene('CI: "++" içerik satırı, birleştirme farkı ve ikili dosyadaki ekleme taranır', () => {
+  const d = ciDeposu();
+  const ep = ['kuzgun', 'masalkurum.edu.tr'].join('@');
+  yaz(d, 'a.txt', 'genel\n'); git(d, 'add', '-A'); ciCommit(d, 'ilk');
+  yaz(d, 'a.txt', `genel\n++ x.png\n${ep}\n`); git(d, 'add', '-A'); ciCommit(d, 'artı');
+  const ana = git(d, 'rev-parse', '--abbrev-ref', 'HEAD');
+  git(d, 'checkout', '-q', '-b', 'dal'); yaz(d, 'b.txt', 'dal\n'); git(d, 'add', '-A'); ciCommit(d, 'dal');
+  git(d, 'checkout', '-q', ana); yaz(d, 'c.txt', 'ana\n'); git(d, 'add', '-A'); ciCommit(d, 'ana');
+  git(d, '-c', 'core.hooksPath=.git/kanca-yok', 'merge', '-q', '--no-ff', '--no-commit', 'dal');
+  yaz(d, 'birlesme.txt', `${['', 'Users', 'masal'].join('/')}\n`); git(d, 'add', '-A'); ciCommit(d, 'birleştir');
+  fs.writeFileSync(path.join(d, 'veri.bin'), Buffer.concat([Buffer.from([0, 1, 2]), Buffer.from(`\n${ep}\n`)])); git(d, 'add', '-A'); ciCommit(d, 'ikili');
+  for (const f of ['a.txt', 'birlesme.txt', 'veri.bin']) fs.rmSync(path.join(d, f)); git(d, 'add', '-A'); ciCommit(d, 'temizle');
+  const r = ci(d);
+  const satirlar = r.stdout.split('\n');
+  return r.status === 1 && satirlar.some(s => /a\.txt · e-posta/.test(s)) && satirlar.some(s => /birlesme\.txt · kullanıcı yolu/.test(s)) &&
+    satirlar.some(s => /veri\.bin · e-posta/.test(s));
+});
+await dene('CI: commit edilmemiş not taranmaz; "HEAD~1..HEAD" aralığı kabul edilir; adı kişisel dosyanın adı yazılmaz', () => {
+  const d = ciDeposu();
+  const ep = ['kuzgun', 'masalkurum.edu.tr'].join('@');
+  yaz(d, 'a.txt', 'genel\n'); git(d, 'add', '-A'); ciCommit(d, 'ilk');
+  yaz(d, 'b.txt', 'genel\n'); git(d, 'add', '-A'); ciCommit(d, 'ikinci');
+  yaz(d, 'yerel.txt', ep + '\n');
+  const temiz = ci(d, '--aralik', 'HEAD~1..HEAD');
+  fs.rmSync(path.join(d, 'yerel.txt'));
+  yaz(d, `${ep}.txt`, 'genel\n'); git(d, 'add', '-A'); ciCommit(d, 'adlı');
+  const adli = ci(d);
+  return temiz.status === 0 && !/bütün geçmiş/.test(temiz.stdout) && adli.status === 1 && !adli.stdout.includes(ep) && /adı gizli dosya/.test(adli.stdout);
+});
+
+await dene('CI: geçmişte eklenip silinen boş dosyanın adı da taranır', () => {
+  const d = ciDeposu();
+  const ep = ['kuzgun', 'masalkurum.edu.tr'].join('@');
+  yaz(d, 'a.txt', 'genel\n'); yaz(d, `${ep}.txt`, ''); git(d, 'add', '-A'); ciCommit(d, 'ilk');
+  fs.rmSync(path.join(d, `${ep}.txt`)); git(d, 'add', '-A'); ciCommit(d, 'sil');
+  const r = ci(d);
+  return r.status === 1 && /dosya adı/.test(r.stdout) && !r.stdout.includes(ep);
+});
+await dene('aktarım: süren birleştirmede --yalniz commit\'i reddedilir', () => {
+  const kaynak = kaynakKur(), komut = betikli(kaynak);
+  yaz(kaynak, 'sunucu.mjs', '// ilk\n');
+  const hedef = path.join(GECICI, 'birlesme');
+  calistir(komut, ['--hedef', hedef, '--commit', 'ilk']);
+  fs.writeFileSync(path.join(hedef, '.git', 'MERGE_HEAD'), git(hedef, 'rev-parse', 'HEAD') + '\n');
+  yaz(kaynak, 'sunucu.mjs', '// yeni\n');
+  const r = calistir(komut, ['--hedef', hedef, '--zorla', '--yalniz', 'sunucu.mjs', '--commit', 'x']);
+  return r.status === 1 && /birleştirme/.test(r.stderr) && git(hedef, 'log', '--format=%s') === 'ilk';
 });
 
 // --- Örnek dosya adları ---------------------------------------------------------------------------------

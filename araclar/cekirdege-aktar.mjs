@@ -15,13 +15,15 @@
 //   node araclar/cekirdege-aktar.mjs --tara <klasör>     → çalışma klasörünü tara
 //   node araclar/cekirdege-aktar.mjs --indeks <depo>     → commit'e girecek içeriği tara (pre-commit kancası)
 //   node araclar/cekirdege-aktar.mjs --ileti <depo> <dosya> → commit iletisini tara (commit-msg kancası)
+//   node araclar/cekirdege-aktar.mjs --ci <depo> [--aralik <a..b>] → CI: HEAD ağacı, eklenen satırlar, iletiler, yazarlar
+//                                                         (kişisel liste yok; yalnız genel kalıplar)
 //
 // Yasak sözcükler depoya YAZILMAZ: her çalışmada Ofis'teki kisi.json (ad, hitap, tarama.yasak) ve odalar.json
 // (oda ve kat adları), yayın başlıkları ve bu bilgisayarın kullanıcı adından üretilir.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const BURASI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -251,8 +253,12 @@ function klasoruTara(kok, liste) {
 function raporla(r) {
   console.log(`Tarama: ${r.sozcukSayisi} yasak sözcük${r.kisiVar ? '' : ' (kisi.json bulunamadı!)'}${r.odalarVar ? '' : ' (odalar.json bulunamadı!)'} + ${KALIPLAR.length} kalıp.`);
   if (!r.bulgular.length) { console.log('Tarama temiz: kişisel bilgi bulunmadı.'); return true; }
-  // Eşleşen metnin kendisi de gizli olabilir: yalnız ilk iki harfi gösterilir
-  for (const b of r.bulgular) console.log(`  KİŞİSEL? ${b.yer} · ${b.tur} · "${b.eslesen.slice(0, 2)}…" (${b.eslesen.length} harf)`);
+  // Eşleşen metnin kendisi de gizli olabilir: yalnız ilk iki harfi gösterilir. Adı bulgu veren dosyanın adı
+  // (CI günlüğü açıktır) hiçbir satırda yazılmaz.
+  const gizliAdlar = [...new Set(r.bulgular.map(b => /^(?:commit \w+: )?([\s\S]+) \(dosya adı\)$/.exec(b.yer)?.[1]).filter(Boolean))]
+    .sort((a, b) => b.length - a.length);
+  const maskele = yer => gizliAdlar.reduce((y, ad, i) => y.split(ad).join(`<adı gizli dosya ${i + 1}>`), yer);
+  for (const b of r.bulgular) console.log(`  KİŞİSEL? ${maskele(b.yer)} · ${b.tur} · "${b.eslesen.slice(0, 2)}…" (${b.eslesen.length} harf)`);
   console.log(`${r.bulgular.length} bulgu. Depoya gönderilmemeli; önce Ofis'te düzeltin (ya da gerçekten genelse kisi.json → tarama.serbest).`);
   return false;
 }
@@ -309,6 +315,7 @@ async function kopyala(hedef, zorla, yalniz = null) {
       return null;
     }
   }
+  try { if (fs.lstatSync(path.join(hedef, '.git')).isSymbolicLink()) { console.error('hedef/.git sembolik bağ; aktarım başka bir depoyu değiştirebilirdi, durdu'); return null; } } catch {}
   if (onedriveIcinde(hedef)) throw new Error(`Hedef OneDrive içinde (${hedef}). Depo OneDrive dışında olmalı.`);
   if (fs.existsSync(hedef) && !fs.existsSync(path.join(hedef, '.git'))) {
     const icerik = fs.statSync(hedef).isDirectory() ? fs.readdirSync(hedef, { withFileTypes: true }) : null;
@@ -350,13 +357,36 @@ async function kopyala(hedef, zorla, yalniz = null) {
     if (yalniz) {
       // Yalnız istenen dosyalar kalır, taranır ve hedefte üzerine yazılır; Ofis'te süren başka işler gitmez.
       if (!fs.existsSync(path.join(hedef, '.git'))) { console.error('--yalniz yalnız var olan bir depoya aktarır'); return null; }
+      if (fs.lstatSync(path.join(hedef, '.git')).isSymbolicLink() || fs.lstatSync(hedef).isSymbolicLink()) { console.error('hedef ya da hedef/.git sembolik bağ; aktarım durdu'); return null; }
       const goreliler = liste.map(p => p.split(path.sep).join('/'));
       const istenen = [...new Set(yalniz.map(y => y.replace(/\\/g, '/').replace(/^\.\//, '')))];
       const eksik = istenen.filter(y => !goreliler.includes(y));
       if (eksik.length) { console.error(`izin listesinde ya da Ofis'te yok: ${eksik.join(', ')}`); return null; }
       for (const p of dosyalar(hazirlik)) if (!istenen.includes(p)) fs.rmSync(path.join(hazirlik, p));
       if (!raporla(klasoruTara(hazirlik, await yasakListesi(BURASI, kisi)))) return null;
-      for (const p of istenen) { const h = path.join(hedef, p); fs.mkdirSync(path.dirname(h), { recursive: true }); fs.copyFileSync(path.join(hazirlik, p), h); }
+      // Sembolik bağ üzerinden depo dışına yazılmasın: yazmadan ÖNCE yolun her parçası denetlenir (var olan
+      // hiçbir parça bağ olmamalı, ara parçalar klasör, son parça düz dosya). Dosya, üzerine yazılmaz: silinip
+      // yeniden oluşturulur (sabit bağla depo dışındaki bir dosya değişmesin).
+      for (const p of istenen) {
+        const parcalar = p.split('/');
+        let y = hedef, sorun = null;
+        for (let i = 0; i < parcalar.length && !sorun; i++) {
+          y = path.join(y, parcalar[i]);
+          let d; try { d = fs.lstatSync(y); } catch { break; }
+          if (d.isSymbolicLink()) sorun = 'sembolik bağ';
+          else if (i < parcalar.length - 1 && !d.isDirectory()) sorun = 'klasör olmayan ara parça';
+          else if (i === parcalar.length - 1 && !d.isFile()) sorun = 'düz dosya olmayan hedef';
+        }
+        if (sorun) { console.error(`${p}: hedefte ${sorun} var (sembolik bağ ya da depo dışı yol olabilir); aktarım durdu`); return null; }
+      }
+      for (const p of istenen) {
+        const h = path.join(hedef, p);
+        fs.mkdirSync(path.dirname(h), { recursive: true });
+        // Önce yanına kopyala, sonra yerine taşı: kopyalama yarıda kalırsa eski dosya durur; taşıma bağı koparır.
+        const gecici = `${h}.ofis-yeni-${process.pid}`;
+        fs.copyFileSync(path.join(hazirlik, p), gecici);
+        fs.renameSync(gecici, h);
+      }
       return istenen;
     }
     if (!raporla(klasoruTara(hazirlik, await yasakListesi(BURASI, kisi)))) return null;
@@ -405,6 +435,22 @@ async function iletiTara(depo, metin, kaynak, makasKes = true) {
   return { bulgular, sozcukSayisi: liste.sozcukler.length, kisiVar: liste.kisiVar, odalarVar: liste.odalarVar };
 }
 
+// Blob baytlarını dönüşümsüz yaz; sembolik bağın blob'u hedef yoludur, alt modül atlanır.
+function blobYaz(depo, hazirlik, girdiler) {
+  let cakisma = 0;
+  for (const { mod, sha, yol } of girdiler) {
+    if (mod === '160000') continue;
+    // Büyük-küçük harf ayrımı yapmayan diskte "Not.md" ile "not.md" çakışırsa ikincisi ayrı klasöre yazılır.
+    let dosya = path.join(hazirlik, yol);
+    if (fs.existsSync(dosya)) dosya = path.join(hazirlik, `.ofis-cakisma-${++cakisma}`, yol);
+    let icerik;
+    try { icerik = gitHam(depo, 'cat-file', 'blob', sha); }
+    catch { throw new Error('Git nesnesi okunamadı.'); }
+    fs.mkdirSync(path.dirname(dosya), { recursive: true });
+    fs.writeFileSync(dosya, icerik, { flag: 'wx' });
+  }
+}
+
 async function indeksTara(depo, kaynak) {
   const k = kancaKisisi(depo, kaynak);
   if (!k) return null;
@@ -412,25 +458,78 @@ async function indeksTara(depo, kaynak) {
 
   const hazirlik = fs.mkdtempSync(path.join(geciciKokYolu(), 'ofis-indeks-'));
   try {
-    // Blob baytlarını dönüşümsüz yaz; sembolik bağın blob'u hedef yoludur.
-    for (const girdi of git(depo, 'ls-files', '-s', '-z').split('\0').slice(0, -1)) {
+    blobYaz(depo, hazirlik, git(depo, 'ls-files', '-s', '-z').split('\0').slice(0, -1).map(girdi => {
       const baslik = /^(\d+) ([0-9a-f]+) ([0-3])\t/.exec(girdi);
       if (!baslik || baslik[3] !== '0') throw new Error('Git indeksinde geçersiz veya birleştirilmemiş giriş var.');
-      const [, mod, sha] = baslik;
-      if (mod === '160000') continue;
-      const dosya = path.join(hazirlik, girdi.slice(baslik[0].length));
-      let icerik;
-      try { icerik = gitHam(depo, 'cat-file', 'blob', sha); }
-      catch { throw new Error('Git indeksindeki blob okunamadı.'); }
-      fs.mkdirSync(path.dirname(dosya), { recursive: true });
-      fs.writeFileSync(dosya, icerik, { flag: 'wx' });
-    }
+      return { mod: baslik[1], sha: baslik[2], yol: girdi.slice(baslik[0].length) };
+    }));
     const liste = kisiVar ? await yasakListesi(kaynak, kisi) : BOS_LISTE;
     return klasoruTara(hazirlik, liste);
   } finally {
     fs.rmSync(hazirlik, { recursive: true, force: true });
   }
 }
+// --- CI taraması ----------------------------------------------------------------------------------------
+// CI'da kisi.json yoktur: yasak sözcükler aranmaz, genel kalıplar (e-posta, telefon, anahtar, kullanıcı yolu,
+// kimlik …) aranır. Aralık verilmezse ya da bulunamazsa (yeni dal) bütün geçmiş taranır.
+// Yazar ve commit'leyen e-postası GitHub noreply olmalı (aktarımın depoya yazdığı kimlik de öyledir).
+const IZINLI_EPOSTA = /^(?:[^@\s]+@users\.noreply\.github\.com|noreply@github\.com)$/i;
+function ciTara(depo, aralik) {
+  // İki ucu da var olan commit olmalı; GitHub yeni dalda "önce" olarak 000… verir.
+  const gecerli = a => { const m = /^([\w./~^@{}-]+)\.\.([\w./~^@{}-]+)$/.exec(a ?? ''); if (!m || /^0+$/.test(m[1])) return false;
+    try { for (const uc of [m[1], m[2]]) git(depo, 'rev-parse', '--verify', '--quiet', `${uc}^{commit}`); return true; } catch { return false; } };
+  const kapsam = gecerli(aralik) ? [aralik] : ['HEAD'];
+  if (!gecerli(aralik)) console.log(`CI taraması: aralık ${aralik ? 'bulunamadı' : 'verilmedi'}; bütün geçmiş taranıyor.`);
+  // Çalışma klasörü değil, commit edilmiş HEAD ağacı taranır.
+  const hazirlik = fs.mkdtempSync(path.join(geciciKokYolu(), 'ofis-ci-'));
+  let sonuc;
+  try {
+    blobYaz(depo, hazirlik, git(depo, 'ls-tree', '-r', '-z', '--full-tree', 'HEAD').split('\0').filter(Boolean).map(girdi => {
+      const m = /^(\d+) (\w+) ([0-9a-f]+)\t([\s\S]+)$/.exec(girdi);
+      if (!m) throw new Error('Git ağacında geçersiz giriş var.');
+      return { mod: m[1], sha: m[3], yol: m[4] };
+    }));
+    sonuc = klasoruTara(hazirlik, BOS_LISTE);
+  } finally { fs.rmSync(hazirlik, { recursive: true, force: true }); }
+  const { bulgular, ara } = tarayici(BOS_LISTE);
+  // İletiler ve kimlikler
+  const kayitlar = git(depo, 'log', '--format=%H%x00%an%x00%ae%x00%cn%x00%ce%x00%B%x1e', ...kapsam).split('\x1e').map(s => s.replace(/^\n/, '')).filter(Boolean);
+  for (const k of kayitlar) {
+    const [sha, an, ae, cn, ce, ...govde] = k.split('\0'), kisa = sha.slice(0, 7);
+    for (const [rol, ad, ep] of [['yazar', an, ae], ['commit\'leyen', cn, ce]]) {
+      if (!IZINLI_EPOSTA.test(ep)) bulgular.push({ yer: `commit ${kisa} (${rol})`, tur: 'noreply olmayan e-posta', eslesen: ep });
+      ara(ad, `commit ${kisa} (${rol} adı)`);
+    }
+    govde.join('\0').split(/\r?\n/).forEach((satir, i) => ara(satir, `commit ${kisa} iletisi:${i + 1}`));
+  }
+  // Commit'lerin eklediği satırlar ve dosya adları (sonradan silinen içerik de geçmişte kalır). Birleştirme
+  // commit'leri ilk ebeveynine göre, ikili sayılan dosyalar da metin olarak (--text) farklanır.
+  const fark = gitHam(depo, '-c', 'core.quotePath=false', 'log', '--format=%x00%H', '--patch', '--text', '--diff-merges=first-parent',
+    '--no-color', '--unified=0', '--no-renames', '--no-ext-diff', '--src-prefix=a/', '--dst-prefix=b/', ...kapsam).toString('utf8');
+  // Eklenen her dosyanın adı (boş dosyanın farkında "+++" satırı olmaz)
+  const adlar = gitHam(depo, '-c', 'core.quotePath=false', 'log', '--format=%x00%H', '--name-only', '-z', '--diff-filter=A',
+    '--diff-merges=first-parent', '--no-renames', ...kapsam).toString('utf8');
+  let adSha = '';
+  for (const parca of adlar.split('\0')) {
+    const t = parca.replace(/^\n+/, '');
+    if (/^[0-9a-f]{40}$/.test(t)) { adSha = t.slice(0, 7); continue; }
+    if (t) ara(t, `commit ${adSha}: ${t} (dosya adı)`);
+  }
+  let kisa = '', dosya = '', baslikta = false;
+  for (const satir of fark.split('\n')) {
+    if (satir.startsWith('\0')) { kisa = satir.slice(1, 8); baslikta = false; continue; }
+    // "+++ " yalnız dosya başlığında (diff --git ile ilk @@ arası) dosya adıdır; içerikteki "++ …" satırı değildir.
+    if (satir.startsWith('diff --git ')) { baslikta = true; dosya = ''; continue; }
+    if (baslikta && satir.startsWith('@@')) { baslikta = false; continue; }
+    if (baslikta) {
+      if (satir.startsWith('+++ ')) { dosya = satir.slice(4).replace(/^"(.*)"$/, '$1').replace(/^b\//, ''); if (dosya !== '/dev/null') ara(dosya, `commit ${kisa}: ${dosya} (dosya adı)`); }
+      continue;
+    }
+    if (satir.startsWith('+') && dosya && dosya !== '/dev/null' && !ICERIK_TARANMAZ(dosya)) ara(satir.slice(1), `commit ${kisa}: ${dosya}`);
+  }
+  return { bulgular: [...sonuc.bulgular, ...bulgular], sozcukSayisi: 0, kisiVar: true, odalarVar: true };
+}
+
 function depoHazirla(hedef) {
   if (!fs.existsSync(path.join(hedef, '.git'))) git(hedef, 'init', '-b', 'main');
   // Commit kimliği depoya özgü ve nötr: genel git ayarındaki ad/e-posta geçmişe girmesin
@@ -438,12 +537,23 @@ function depoHazirla(hedef) {
   git(hedef, 'config', 'user.email', 'ofis-cekirdek@users.noreply.github.com');
   git(hedef, 'config', 'core.hooksPath', '.githooks');
   // Kanca taramada yasak sözcükleri bulabilsin diye Ofis'in yeri .git içine yazılır (depoya girmez)
-  fs.writeFileSync(path.join(hedef, '.git', 'ofis-kaynak'), BURASI, 'utf8');
+  // Bağ ya da sabit bağ olabilecek eski dosya silinip yeniden yazılır (başka bir dosyanın içeriği değişmesin).
+  const kaynakDosyasi = path.join(hedef, '.git', 'ofis-kaynak');
+  fs.rmSync(kaynakDosyasi, { force: true });
+  fs.writeFileSync(kaynakDosyasi, BURASI, { encoding: 'utf8', flag: 'wx' });
 }
 
 // --- Ana akış ------------------------------------------------------------------------------------------
 if (process.argv[1] && fs.existsSync(process.argv[1]) && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) {
   const kaynakOku = d => { try { return fs.readFileSync(path.join(d, '.git', 'ofis-kaynak'), 'utf8').trim(); } catch { return null; } };
+  const ciYeri = process.argv.indexOf('--ci');
+  if (ciYeri > 0) {
+    const d = process.argv[ciYeri + 1];
+    if (!d || d.startsWith('--')) { console.error('Kullanım: node araclar/cekirdege-aktar.mjs --ci <depo> [--aralik <a..b>]'); process.exit(1); }
+    const sonuc = ciTara(path.resolve(d), arg('--aralik'));
+    console.log(`CI taraması: genel kalıplar (${KALIPLAR.length}), kişisel liste yok.`);
+    process.exit(raporla(sonuc) ? 0 : 1);
+  }
   const i = process.argv.indexOf('--ileti');
   if (i > 0) {
     const [depoArg, dosya] = process.argv.slice(i + 1, i + 3);
@@ -482,11 +592,33 @@ if (process.argv[1] && fs.existsSync(process.argv[1]) && fs.realpathSync(process
   console.log(`${liste.length} dosya kopyalandı → ${hedef}`);
   depoHazirla(hedef);
   if (mesaj) {
-    git(hedef, 'add', '-A');
-    // Windows'ta (core.fileMode=false) kancalar çalıştırılabilir olarak kaydedilsin.
-    for (const k of ['pre-commit', 'commit-msg']) if (fs.existsSync(path.join(hedef, '.githooks', k))) git(hedef, 'update-index', '--chmod=+x', '--', `.githooks/${k}`);
-    if (!git(hedef, 'status', '--porcelain')) { console.log('Değişiklik yok; commit yapılmadı.'); process.exit(0); }
-    execFileSync('git', ['-C', hedef, 'commit', '-q', '-m', mesaj], { stdio: 'inherit' });
+    // --yalniz: commit geçici bir indeksle yapılır (HEAD + yalnız verilen yollar); hedefteki öbür kaydedilmemiş
+    // değişiklikler (--zorla ile) commit'e girmez. Yollar desen değil, düz ad sayılır (GIT_LITERAL_PATHSPECS).
+    const yollar = yalniz ? liste : null;
+    if (yollar && ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'REBASE_HEAD'].some(a => fs.existsSync(path.join(hedef, '.git', a)))) {
+      console.error('hedefte süren bir birleştirme/cherry-pick var; --yalniz commit\'i onu yanlış içerikle bitirirdi. Önce tamamlayın ya da iptal edin.');
+      process.exit(1);
+    }
+    const indeks = yollar ? path.join(hedef, '.git', `ofis-yalniz-index-${process.pid}-${Date.now()}`) : null;
+    const ortam = { ...process.env, ...(indeks ? { GIT_INDEX_FILE: indeks, GIT_LITERAL_PATHSPECS: '1' } : {}) };
+    const g = (...a) => execFileSync('git', ['-C', hedef, ...a], { env: ortam, maxBuffer: 128 * 1024 * 1024 }).toString('utf8').trimEnd();
+    const headVar = spawnSync('git', ['-C', hedef, 'rev-parse', '--verify', '--quiet', 'HEAD']).status === 0;
+    let degisti = false;
+    try {
+      if (indeks) { fs.rmSync(indeks, { force: true }); if (headVar) g('read-tree', 'HEAD'); }
+      g('add', '-A', ...(yollar ? ['--', ...yollar] : []));
+      // Windows'ta (core.fileMode=false) kancalar çalıştırılabilir olarak kaydedilsin.
+      for (const k of ['pre-commit', 'commit-msg']) {
+        const y = `.githooks/${k}`;
+        if (fs.existsSync(path.join(hedef, y)) && (!yollar || yollar.includes(y))) g('update-index', '--chmod=+x', '--', y);
+      }
+      degisti = yollar ? spawnSync('git', ['-C', hedef, 'diff', '--cached', '--quiet', ...(headVar ? ['HEAD'] : [])], { env: ortam }).status !== 0
+        : !!g('status', '--porcelain');
+      if (degisti) execFileSync('git', ['-C', hedef, 'commit', '-q', '-m', mesaj], { stdio: 'inherit', env: ortam });
+    } finally { if (indeks) { fs.rmSync(indeks, { force: true }); fs.rmSync(`${indeks}.lock`, { force: true }); } }
+    if (!degisti) { console.log('Değişiklik yok; commit yapılmadı.'); process.exit(0); }
+    // Asıl indeks yeni HEAD'e göre güncellensin (yalnız verilen yollar; öbür değişiklikler olduğu gibi kalır).
+    if (yollar) execFileSync('git', ['-C', hedef, 'reset', '-q', '--', ...yollar], { env: { ...process.env, GIT_LITERAL_PATHSPECS: '1' } });
     console.log('Commit yapıldı:', git(hedef, 'log', '-1', '--format=%h %s'));
   }
 }

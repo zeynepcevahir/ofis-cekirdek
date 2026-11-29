@@ -62,7 +62,7 @@ Kullanıcıya sor: Ofis'i yalnız bu bilgisayarda mı kullanacak, yoksa Windows 
 ## Katkı verenler için: kişisel bilgi kancası
 - Depoda değişiklikleri commit edecekseniz `git config core.hooksPath .githooks` ile pre-commit kancasını açın. Kanca her commit'ten önce `node araclar/cekirdege-aktar.mjs --indeks <depo>` ile commit'e girecek içeriği tarar.
 - `.git/ofis-kaynak` dosyasına kendi Ofis klasörünüzün tam yolunu yazın. Yasak sözcükler bu klasördeki `kisi.json`, `odalar.json` ve yayın bilgilerinden okunur. `tarama.depoAdresi` alanına deponun tam adresini yazarsanız yalnız bu adres sözcük taramasından muaf olur.
-- `--no-verify` kancayı atlar, kullanmayın. Ofis'ten depoya aktarım `node araclar/cekirdege-aktar.mjs` ile yapılır. Betik kancayı ve kaynak yolunu kendisi ayarlar. Ofis'te süren başka işler varken yalnız bazı dosyaları göndermek için `--yalniz <depodaki yol> …` kullanın.
+- `--no-verify` kancayı atlar, kullanmayın. Atlansa da GitHub Actions'taki gizlilik taraması genel kalıpları (e-posta, telefon, anahtar, kullanıcı yolu, kimlik) yakalar ve noreply olmayan yazar e-postasında durur. PR'larda tarayıcı taban commit'ten alınır; ama bir PR iş akışı dosyasının kendisini de değiştirebilir, bu yüzden `.github/` değişikliklerini birleştirmeden önce elle inceleyin. Ofis'ten depoya aktarım `node araclar/cekirdege-aktar.mjs` ile yapılır. Betik kancayı ve kaynak yolunu kendisi ayarlar. Ofis'te süren başka işler varken yalnız bazı dosyaları göndermek için `--yalniz <depodaki yol> …` kullanın.
 
 ## Bilmen gerekenler
 - Ofis, Claude uygulamasının **belgelenmemiş** oturum dosyalarını okur; uygulama güncellenince bozulabilir. Bozulursa `topla.mjs`'teki okuma yollarına bak.

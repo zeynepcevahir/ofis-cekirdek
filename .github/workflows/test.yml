@@ -8,6 +8,37 @@ permissions:
   contents: read
 
 jobs:
+  gizlilik:
+    name: Gizlilik taraması
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # Kancanın (pre-commit, commit-msg) yaptığını CI'da da yap: dosyalar, eklenen satırlar, iletiler, yazarlar.
+      # Kişisel yasak liste burada yok; genel kalıplar aranır. "--no-verify" ile atlanan kanca burada yakalanır.
+      - name: Kişisel bilgi taraması
+        env:
+          PR_TABAN: ${{ github.event.pull_request.base.sha }}
+          PR_UC: ${{ github.event.pull_request.head.sha }}
+          ONCE: ${{ github.event.before }}
+          SONRA: ${{ github.sha }}
+        run: |
+          TARAYICI=araclar/cekirdege-aktar.mjs
+          if [ -n "$PR_TABAN" ]; then
+            ARALIK="$PR_TABAN..$PR_UC"
+            # PR kendi tarayıcısını gevşetemesin: tarayıcı taban commit'ten alınır (orada --ci varsa).
+            if git show "$PR_TABAN:araclar/cekirdege-aktar.mjs" > "$RUNNER_TEMP/tarayici.mjs" 2>/dev/null && grep -q -- "'--ci'" "$RUNNER_TEMP/tarayici.mjs"; then
+              TARAYICI="$RUNNER_TEMP/tarayici.mjs"
+            fi
+          else
+            ARALIK="$ONCE..$SONRA"
+          fi
+          node "$TARAYICI" --ci . --aralik "$ARALIK"
+
   test:
     name: ${{ matrix.os }} · Node ${{ matrix.node }}
     runs-on: ${{ matrix.os }}

@@ -42,7 +42,7 @@ Adınız, hitap, masaüstü ve web sitesi yolları, kitaplıktaki puanlama başl
 
 ## Testler
 
-Git indeksi testi için Git gerekir. Her push'ta ve PR'da GitHub Actions bu testleri Ubuntu, macOS ve Windows'ta, Node 20 ve 22 ile çalıştırır (`.github/workflows/test.yml`).
+Git indeksi testi için Git gerekir. Her push'ta ve PR'da GitHub Actions bu testleri Ubuntu, macOS ve Windows'ta, Node 20 ve 22 ile çalıştırır (`.github/workflows/test.yml`). Aynı iş akışı dosyaları, commit'lerin eklediği satırları, iletileri ve yazar e-postalarını genel kalıplarla kişisel bilgiye karşı tarar; yazar e-postası GitHub noreply olmalı.
 
 ```bash
 npm test
