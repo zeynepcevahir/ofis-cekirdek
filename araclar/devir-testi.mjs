@@ -560,8 +560,9 @@ t('hatalı wrap_up sonucu turu kapatmaz', !tb([A([{ type: 'tool_use', id: 'w9', 
     uakKurallari: { sinirlar: [{ ad: 'Madde 8 toplamı', onEk: '8', enCok: 10 }] } }));
   bibYaz(['s1', 's2', 'o1', 'o2', 'd1', 't1']);
   const donemPuani = puanOku();
+  // Madde 8 tavanı (10) dört bildiriyle doludur: doğrulanmamış bildirinin "kabul edilirse" puanı da 0'a kırpılır
   t('kitaplık: doktora sonrası alt toplamı madde 3 ve öncesini dışarıda bırakır; doğrulanmamış kalem toplama girmez',
-    donemPuani?.toplam === 15 && donemPuani.sonrasi === 6 && donemPuani.donemsiz === 0 && donemPuani.bekleyenPuan === 3);
+    donemPuani?.toplam === 15 && donemPuani.sonrasi === 6 && donemPuani.donemsiz === 0 && donemPuani.bekleyenPuan === 0);
   // eşit puanlı aynı toplantı: doktora sonrası kayıt seçilir
   fs.writeFileSync(ESL, JSON.stringify({ raflar: [{ id: 'bildiriler' }], yayinlar: { a1: { ...b('once'), toplanti: 'x' }, a2: { ...b('sonra'), toplanti: 'x' } } }));
   bibYaz(['a1', 'a2']);

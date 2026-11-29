@@ -25,6 +25,7 @@ Sen bir akademisyenin bilgisayarına **Ofis** panosunu kuruyorsun. Ofis, Claude 
   - `yollar.site`: kitaplık için `yayinlar.bib` (BibTeX yayın listesi) ve `images/kapak/` bulunan klasör; yoksa `ornek/site` kalsın,
   - `puanlama`: kitaplıktaki puan kutusunun başlığı ve açıklaması (ör. doçentlik puanlama tablosunun adı ve tarihi),
   - Kitaplık İlahiyat temel alanı doçentlik tablosuyla (ÜAK Tablo 6, 28.02.2025) hazır gelir: kurallar `kitaplik.json` → `uakKurallari` içinde (`ornek/kitaplik.json`'dan kopyalanır). Kullanıcı başka bir alandaysa bu alanı onun tablosuna göre doldur. Ofis eşikleri ve zorunlu koşulları denetlemez; kullanıcıya başvurudan önce resmî tabloyla karşılaştırmasını söyle. Resmî PDF depoda yok, bağlantısı `kaynak` alanında.
+  - **Doçentlik takibi (isteğe bağlı):** yayın dışı kalemler (atıf, ders, proje …) ve zorunlu koşullar `docentlik.json`'da durur; Kitaplık'ın puan kutusu bunları yayınlarla birlikte sayar. Örneği `ornek/docentlik.json`. Yayın maddeleri (1, 2, 3, 4, 8, 12) bu dosyaya yazılmaz, çünkü Kitaplık onları zaten sayar. Dosya yoksa Kitaplık yalnız yayınları sayar.
   - `katAdlari`, `genelOnAdlar`: kullanıcının kenar çubuğu gruplarına göre,
   - `tarama.yasak`: soyadı, kurum alan adı, her bilgisayardaki kullanıcı adı gibi açık depoya asla girmemesi gereken sözcükler.
 
@@ -43,7 +44,7 @@ Kullanıcıya sor: Ofis'i yalnız bu bilgisayarda mı kullanacak, yoksa Windows 
 ## 5. Çalıştır ve dene
 - Ofis klasöründe `node sunucu.mjs` (ya da `npm start`), sonra `http://localhost:3737`. Sayfada bir uyarı şeridi ("Ofis'in kendisi:") varsa oku ve kullanıcıya açıkla.
 - **Port:** 3737 başka bir programdaysa sunucu "Ofis zaten açık" yazıp kapanır. O zaman başka bir port seç: Mac'te `OFIS_PORT=3838 node sunucu.mjs`, Windows PowerShell'de `$env:OFIS_PORT=3838; node sunucu.mjs`. Adres de `http://localhost:3838` olur. Açılışta başlatmada portu plist'e `EnvironmentVariables` ile yaz (şablonda örnek var). Dock betiği 3737'yi varsayar (6. adım).
-- Git kuruluysa `npm test` (ya da `araclar/` içindeki `devir-testi.mjs`, `aktarim-testi.mjs` ve `kitaplik-testi.mjs`) çalıştır. Bütün testler geçmeli.
+- Git kuruluysa `npm test` (ya da `araclar/` içindeki `devir-testi.mjs`, `aktarim-testi.mjs`, `kitaplik-testi.mjs` ve `arayuz-testi.mjs`) çalıştır. Bütün testler geçmeli.
 
 ## 6. Açılışta kendiliğinden başlasın (isteğe bağlı, kullanıcıya sor)
 - **Windows:** `shell:startup` klasörüne `araclar\arka-planda-baslat.vbs` dosyasını çalıştıran bir kısayol (`Ofis.lnk`) koy.
@@ -65,4 +66,4 @@ Kullanıcıya sor: Ofis'i yalnız bu bilgisayarda mı kullanacak, yoksa Windows 
 
 ## Bilmen gerekenler
 - Ofis, Claude uygulamasının **belgelenmemiş** oturum dosyalarını okur; uygulama güncellenince bozulabilir. Bozulursa `topla.mjs`'teki okuma yollarına bak.
-- Kişisel veriler (`kisi.json`, `odalar.json`, `kitaplik.json`, `ayarlar.json`, `durum/`, `gelen/`, `agac/`, `paylasim/`, `veri/`) hiçbir zaman bir git deposuna ya da açık bir yere gönderilmemeli.
+- Kişisel veriler (`kisi.json`, `odalar.json`, `kitaplik.json`, `docentlik.json`, `ayarlar.json`, `durum/`, `gelen/`, `agac/`, `paylasim/`, `veri/`) hiçbir zaman bir git deposuna ya da açık bir yere gönderilmemeli.

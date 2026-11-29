@@ -112,7 +112,74 @@ function kuralBilgisi(kurallar) {
     toplantiMaddeleri, doktoraSonrasiEsik, doktoraSonrasiHaricMadde: doktoraSonrasiHaricMadde === null ? null : String(doktoraSonrasiHaricMadde) };
 }
 
-function uakToplami(yayinlar, esleme) {
+// Doçentlik takibi (docentlik.json; uzman oturumu yazar, Ofis yalnız okur): yayın dışı kalemler (atıf, proje,
+// eğitim-öğretim …) ve zorunlu koşulların durumu. Dosya yoksa Kitaplık eskisi gibi yalnız yayınları sayar.
+const DOCENTLIK = process.env.OFIS_DOCENTLIK || path.join(KOK, 'docentlik.json');
+const MADDE = /^\d{1,2}(-[^\s-]{1,4})?$/; // "5-d", "9" …
+const KOSUL_DURUMLARI = ['tamam', 'eksik', 'belirsiz'];
+// Yayın maddeleri (makale, kitap, bildiri, editörlük …) Kitaplık'ta (kitaplik.json) tutulur; docentlik.json'dan gelirse
+// aynı eser iki kez sayılabilir: o kalemler atlanır, nedeni docentlik.hata alanına yazılır.
+const YAYIN_MADDELERI = new Set(['1', '2', '3', '4', '8', '12']);
+// Henüz gerçekleşmemiş iş (ör. süren proje): doğrulanmamış ve koşulu "sürüyor" / "tamamlanınca" diyen kalem.
+// Teyit bekleyen puandan ayrı satırda gösterilir (türetilmiş alan: kalem.gerceklesmedi; veri biçimi değişmez).
+const GERCEKLESMEDI = /sürüyor|tamamlanınca/i;
+
+// Uzman kalemini yayın kalemiyle aynı biçime getirir; geçersizse null (o kalem atlanır, dosyanın kalanı kullanılır).
+// temkinli: sayı (temkinli hesapta sayılan puan; null ise puanın tamamı) ya da metin (neden; puanın tamamı bekler).
+function disKalem(d) {
+  if (!nesne(d) || typeof d.madde !== 'string' || !MADDE.test(d.madde.trim()) || !Number.isFinite(d.puan) || d.puan < 0) return null;
+  const yazi = x => typeof x === 'string' && x.trim() ? x.trim() : null;
+  const tam = d.puan, kalem = { anahtarlar: [], kisaAd: yazi(d.ad) ?? 'Adsız kalem', madde: d.madde.trim(), puan: tam,
+    kosul: yazi(d.kosul), donem: ['once', 'sonra'].includes(d.donem) ? d.donem : null, yayinDisi: true };
+  const notlar = [];
+  if (d.dogrulanmadi === true && tam > 0) {
+    kalem.bekleyen = tam; kalem.puan = 0; notlar.push(`Kanıtı doğrulanınca ${tam} puan (şimdilik toplama katılmadı).`);
+    if (kalem.kosul && GERCEKLESMEDI.test(kalem.kosul)) kalem.gerceklesmedi = true;
+  } else if (Number.isFinite(d.temkinli) && d.temkinli < tam) {
+    // Kısmen temkinli kalem: sayılan kısım (temkinli değer) kalemde kalır; kalemin koşulu varsa o kısım da koşullu
+    // sayılır (kasıtlı: koşul bütün kalemin, sağlanmadan kesinleşmez). Kalan kısım bekleyene geçer.
+    const sayilan = Math.max(0, d.temkinli);
+    kalem.bekleyen = tam - sayilan; kalem.puan = sayilan; kalem.temkinli = sayilan;
+    notlar.push(`Temkinli hesapta ${sayilan} puan; kabul edilirse +${kalem.bekleyen} puan (şimdilik toplama katılmadı).`);
+  } else if (yazi(d.temkinli) && tam > 0) {
+    kalem.temkinli = yazi(d.temkinli); kalem.bekleyen = tam; kalem.puan = 0;
+    notlar.push(`${kalem.temkinli} Kabul edilirse ${tam} puan (şimdilik toplama katılmadı).`);
+  }
+  if (yazi(d.not)) notlar.push(yazi(d.not));
+  if (notlar.length) kalem.not = notlar.join(' ');
+  return kalem;
+}
+
+// docentlik.json'u okur. Yoksa null; bozuksa { hata } (Kitaplık düşmez, yalnız yayınlar sayılır).
+function docentlikOku() {
+  let ham;
+  try { ham = fs.readFileSync(DOCENTLIK, 'utf8'); } catch (h) { return h.code === 'ENOENT' ? null : { hata: `docentlik.json okunamadı: ${h.message}`, kalemler: [] }; }
+  let d;
+  try { d = JSON.parse(bomsuz(ham)); } catch (h) { return { hata: `docentlik.json bozuk: ${h.message}`, kalemler: [] }; }
+  if (!nesne(d)) return { hata: 'docentlik.json biçimi geçersiz.', kalemler: [] };
+  const yazi = x => typeof x === 'string' && x.trim() ? x.trim() : null;
+  const hamKalemler = Array.isArray(d.kalemler) ? d.kalemler : [];
+  const gecerli = hamKalemler.map(disKalem).filter(Boolean);
+  const atlanan = hamKalemler.length - gecerli.length;
+  const yayinMaddesi = gecerli.filter(k => YAYIN_MADDELERI.has(k.madde.split('-')[0]));
+  const kalemler = gecerli.filter(k => !yayinMaddesi.includes(k));
+  const kosullar = (Array.isArray(d.kosullar) ? d.kosullar : []).filter(k => nesne(k) && yazi(k.ad))
+    .map(k => ({ ad: yazi(k.ad), durum: KOSUL_DURUMLARI.includes(k.durum) ? k.durum : 'belirsiz', detay: yazi(k.detay) }));
+  // Uzmanın özeti: sayılar (temkinli = kesin + koşullu) ve varsa basamakların döküm metinleri
+  const OZET_ALANLARI = ['kesin', 'kesinSonrasi', 'kosullu', 'kosulluSonrasi', 'temkinli', 'temkinliSonrasi', 'genis', 'genisSonrasi'];
+  const ozet = nesne(d.ozet) ? Object.fromEntries(OZET_ALANLARI.filter(a => Number.isFinite(d.ozet[a])).map(a => [a, d.ozet[a]])) : null;
+  if (ozet && nesne(d.ozet.dokum)) {
+    const dokum = Object.fromEntries(Object.entries(d.ozet.dokum).filter(([, v]) => yazi(v)).map(([a, v]) => [a, yazi(v)]));
+    if (Object.keys(dokum).length) ozet.dokum = dokum;
+  }
+  const hatalar = [];
+  if (d.kalemler !== undefined && !Array.isArray(d.kalemler)) hatalar.push('kalemler dizi değil; yok sayıldı.');
+  if (atlanan) hatalar.push(`${atlanan} kalem geçersiz (madde ya da puan); atlandı.`);
+  if (yayinMaddesi.length) hatalar.push(`${yayinMaddesi.length} kalem yayın maddesinde (${[...new Set(yayinMaddesi.map(k => k.madde))].join(', ')}); yayınlar Kitaplık'ta tutulur, çift sayılmasın diye sayılmadı.`);
+  return { guncellendi: yazi(d.guncellendi), kaynak: yazi(d.kaynak), kalemler, kosullar, ozet, hata: hatalar.length ? `docentlik.json: ${hatalar.join(' ')}` : null };
+}
+
+function uakToplami(yayinlar, esleme, disKalemler = []) {
   const kurallar = esleme.uakKurallari ?? {};
   const { sinirlar = [], kosullu = {}, maddeAdlari = {} } = kurallar;
   if (!nesne(kurallar) || !Array.isArray(sinirlar) || !nesne(kosullu) || !nesne(maddeAdlari)) throw new Error('ÜAK kuralları geçersiz.');
@@ -132,18 +199,27 @@ function uakToplami(yayinlar, esleme) {
       continue;
     }
     const no = madde?.split('-')[0] || null;
-    const kosul = madde && Object.hasOwn(kosullu, madde) ? String(kosullu[madde]) : null;
+    // Koşul: yayın kaydında kendi koşulu varsa o (ör. dizine yüklenmemiş sayı), yoksa maddenin genel koşulu
+    const kosul = y.kosul ?? (madde && Object.hasOwn(kosullu, madde) ? String(kosullu[madde]) : null);
     const kalem = { anahtarlar: [y.anahtar], kisaAd: y.kisaAd, madde, puan, kosul, donem: y.donem ?? null };
     if (y.uak.yazarSayisi) kalem.yazarSayisi = y.uak.yazarSayisi;
     // Kanıtı henüz görülmemiş kalem (ör. özet kitabı bulunmamış bildiri) toplamlara girmez; olası puanı ayrıca gösterilir.
     // Ortak grupta doğrulama üye üye tutulur; eşik aşağıda yalnız doğrulanmış üyelerle denetlenir.
     if (typeof ortak === 'string') { kalem.dogrulanmayan = y.dogrulanmadi ? [y.anahtar] : []; ortaklar.set(ortak, kalem); }
-    else if (y.dogrulanmadi && puan > 0) { kalem.bekleyen = puan; kalem.puan = 0; kalem.not = `Kanıtı doğrulanınca ${puan} puan (şimdilik toplama katılmadı).`; }
+    else if (y.dogrulanmadi && puan > 0) {
+      kalem.bekleyen = puan; kalem.puan = 0; kalem.not = `Kanıtı doğrulanınca ${puan} puan (şimdilik toplama katılmadı).`;
+      if (kosul && GERCEKLESMEDI.test(kosul)) kalem.gerceklesmedi = true;
+    }
     // Temkinli tek kayıt (ör. sayılıp sayılmadığı belirsiz editörlük): ortak gruptaki gibi puanı "bekliyor"a geçer
     if (typeof ortak !== 'string' && y.temkinli) {
       kalem.temkinli = y.temkinli;
       if (kalem.puan > 0) { kalem.bekleyen = kalem.puan; kalem.puan = 0; kalem.not = `${y.temkinli} Kabul edilirse ${kalem.bekleyen} puan (şimdilik toplama katılmadı).`; }
     }
+    grubaKoy(no, kalem);
+  }
+  // Yayın dışı kalemler (docentlik.json) aynı madde gruplarına girer; tavan, bekleyen, koşul ve dönem kuralları ortaktır.
+  for (const k of disKalemler) grubaKoy(k.madde.split('-')[0], { ...k });
+  function grubaKoy(no, kalem) {
     if (!gruplar.has(no)) {
       const ad = no === null ? 'ÜAK maddesi yok' : Object.hasOwn(maddeAdlari, no) ? String(maddeAdlari[no]) : '';
       gruplar.set(no, { madde: no, ad, ham: 0, sayilan: 0, sinir: null, kalemler: [] });
@@ -244,13 +320,45 @@ function uakToplami(yayinlar, esleme) {
   const sonrasi = [...sonraPuan.values()].reduce((t, p) => t + p, 0);
   const donemsiz = kalemler.filter(k => madde3Disi(k) && k.puan > 0 && k.donem === null).length;
   const karisik = kalemler.filter(k => madde3Disi(k) && k.puan > 0 && k.donem === 'karisik').length;
-  const bekleyenPuan = [...gruplar.values()].flatMap(g => g.kalemler).reduce((t, k) => t + (k.bekleyen ?? 0), 0);
+  // "Kabul edilirse" puanı da tavanlara tabidir: her bekleyen kalem, girdiği madde ve alt grup tavanlarında sayılan
+  // puanların üstünde kalan pay kadar bekler (ör. 3-g/3-h tavanı doluysa 3-h bekleyeni 0). Kalan pay kalem sırasıyla
+  // (koşulsuzlar önce) paylaştırılır; kırpılan miktar kalemin notuna yazılır, ham değer bekleyenHam'da kalır.
+  const tavanlar = sinirlar.map(s => {
+    const icinde = Array.isArray(s.maddeler) ? k => s.maddeler.includes(k.madde) : k => k.madde.split('-')[0] === s.onEk;
+    return { s, icinde, kalan: Math.max(0, s.enCok - kalemler.filter(icinde).reduce((t, k) => t + sayilan.get(k), 0)) };
+  });
+  for (const k of kalemler) {
+    if (!(k.bekleyen > 0)) continue;
+    const ilgili = tavanlar.filter(t => t.icinde(k));
+    if (!ilgili.length) continue;
+    const enDar = ilgili.reduce((a, b) => b.kalan < a.kalan ? b : a);
+    const pay = Math.min(k.bekleyen, enDar.kalan);
+    for (const t of ilgili) t.kalan -= pay;
+    if (pay >= k.bekleyen) continue;
+    const kirpilan = Math.round((k.bekleyen - pay) * 100) / 100;
+    k.bekleyenHam = k.bekleyen; k.bekleyen = Math.round(pay * 100) / 100;
+    const ek = `${enDar.s.ad}: ${enDar.s.enCok} puan sınırı nedeniyle kabul edilirse en çok ${k.bekleyen} puan (${kirpilan} puan kırpıldı).`;
+    k.not = k.not ? `${k.not} ${ek}` : ek;
+  }
+  const tumKalemler = [...gruplar.values()].flatMap(g => g.kalemler);
+  const bekleyenTopla = (liste, gerceklesmedi) => liste.reduce((t, k) => t + (gerceklesmedi === undefined || Boolean(k.gerceklesmedi) === gerceklesmedi ? k.bekleyen ?? 0 : 0), 0);
+  const bekleyenPuan = bekleyenTopla(tumKalemler);
   if (kalemler.some(k => k.donem === 'karisik')) notlar.push('Dönemi karışık bir grup (öncesi ve sonrası birlikte) doktora sonrası hesabına katılmadı.');
   // kesin: koşullu puan dışındaki toplam (arayüz başlığı); toplam koşullular dahildir.
   // Bölünmüş (ortak yazarlı) puanlarda kayan nokta artığı görünmesin: iki basamağa yuvarlanır
   const y2 = x => Math.round(x * 100) / 100;
   for (const g of maddeler) { g.ham = y2(g.ham); g.sayilan = y2(g.sayilan); }
-  return { toplam: y2(toplam), kesin: y2(toplam - kosulluPuan), maddeler, kosulluPuan: y2(kosulluPuan), sonrasi: y2(sonrasi), donemsiz, karisik, bekleyenPuan: y2(bekleyenPuan), notlar, kural };
+  // Yayın ve yayın dışı (docentlik.json) alt toplamları; ikisinin toplamı yukarıdaki toplamlara eşittir.
+  const altToplam = disMi => {
+    const secilen = kalemler.filter(k => Boolean(k.yayinDisi) === disMi);
+    const t = secilen.reduce((s, k) => s + sayilan.get(k), 0), kosullu = secilen.reduce((s, k) => s + (k.kosul ? sayilan.get(k) : 0), 0);
+    return { toplam: y2(t), kesin: y2(t - kosullu), kosulluPuan: y2(kosullu), sonrasi: y2(secilen.reduce((s, k) => s + (sonraPuan.get(k) ?? 0), 0)),
+      bekleyenPuan: y2(bekleyenTopla(secilen)), teyitBekleyenPuan: y2(bekleyenTopla(secilen, false)), gerceklesmemisPuan: y2(bekleyenTopla(secilen, true)) };
+  };
+  // bekleyenPuan = teyitBekleyenPuan (temkinli ya da belirsiz kalemler) + gerceklesmemisPuan (süren iş)
+  return { toplam: y2(toplam), kesin: y2(toplam - kosulluPuan), maddeler, kosulluPuan: y2(kosulluPuan), sonrasi: y2(sonrasi), donemsiz, karisik, bekleyenPuan: y2(bekleyenPuan),
+    teyitBekleyenPuan: y2(bekleyenTopla(tumKalemler, false)), gerceklesmemisPuan: y2(bekleyenTopla(tumKalemler, true)), notlar, kural,
+    yayin: altToplam(false), yayinDisi: altToplam(true) };
 }
 
 // Hata olursa son sağlam veri korunur (hata alanıyla); hiç yoksa boş raflar.
@@ -264,7 +372,9 @@ export function kitaplikVerisi() {
   // Kapak klasörünün zamanı dosya eklenip silinince değişir; aynı adla değiştirilen kapak için dosya zamanları da imzada
   let kapakImza = String(st3?.mtimeMs ?? 0);
   try { for (const f of fs.readdirSync(KAPAKLAR).filter(f => f.endsWith('.jpg')).sort()) kapakImza += `,${f}:${fs.statSync(path.join(KAPAKLAR, f)).mtimeMs}`; } catch {}
-  const yeniImza = `${st1?.mtimeMs ?? 0}|${st2.mtimeMs}|${kapakImza}`;
+  let st4 = null;
+  try { st4 = fs.statSync(DOCENTLIK); } catch {}
+  const yeniImza = `${st1?.mtimeMs ?? 0}|${st2.mtimeMs}|${kapakImza}|${st4 ? `${st4.mtimeMs}:${st4.size}` : 'yok'}`;
   if (onbellek && imza === yeniImza) return onbellek;
   let esleme;
   try { esleme = JSON.parse(bomsuz(fs.readFileSync(ESLEME, 'utf8'))); } catch (h) { return hataylaDon(`kitaplik.json bozuk: ${h.message}`); }
@@ -300,7 +410,7 @@ export function kitaplikVerisi() {
     const bolmeNotu = yazarSayisi && hamPuan ? `${hamPuan} puan ${yazarSayisi} yazar arasında bölündü: ${String(puan).replace('.', ',')} puan.` : '';
     yayinlar.push({
       anahtar, raf: e.raf, bolum: metin(e.bolum), tez: metin(e.tez), kisaAd: metin(e.kisaAd) ?? b.title ?? anahtar, tur: metin(e.tur), rol: metin(e.rol),
-      oda: metin(e.oda), eklendi: metin(e.eklendi), toplanti: metin(e.toplanti), temkinli: typeof e.temkinli === 'string' && e.temkinli.trim() ? e.temkinli.trim() : null, donem: ['once', 'sonra'].includes(e.donem) ? e.donem : null, dogrulanmadi: e.dogrulanmadi === true,
+      oda: metin(e.oda), eklendi: metin(e.eklendi), toplanti: metin(e.toplanti), kosul: typeof e.kosul === 'string' && e.kosul.trim() ? e.kosul.trim() : null, temkinli: typeof e.temkinli === 'string' && e.temkinli.trim() ? e.temkinli.trim() : null, donem: ['once', 'sonra'].includes(e.donem) ? e.donem : null, dogrulanmadi: e.dogrulanmadi === true,
       baslik: b.title ?? anahtar, yil: Number(b.year) || null, tarih: b.date ?? null, yazarlar, editorler,
       kunye: kunye(b), isbn: b.isbn ?? null, doi: b.doi ?? null, bag: guvenliBag(b.url) ?? (b.doi ? `https://doi.org/${encodeURI(b.doi)}` : null), not: b.note ?? null,
       kapak: surum > 0, kapakSurum: surum,
@@ -310,9 +420,14 @@ export function kitaplikVerisi() {
   }
   // Raf içinde eskiden yeniye (yeni yayın sağa); aynı yılda tarihe, sonra ada göre
   yayinlar.sort((a, b) => (a.yil ?? 0) - (b.yil ?? 0) || String(a.tarih ?? '').localeCompare(String(b.tarih ?? '')) || a.kisaAd.localeCompare(b.kisaAd, 'tr'));
+  // Doçentlik takibi okunamazsa ya da bozuksa yalnız yayınlar sayılır; neden docentlik.hata alanında
+  const doc = docentlikOku();
+  if (doc?.hata) console.error('kitaplık:', doc.hata);
   let uakToplam = null;
-  try { uakToplam = uakToplami(yayinlar, esleme); } catch (h) { console.error('kitaplık ÜAK toplamı:', h.message); }
-  onbellek = { raflar, yayinlar, eksik, bibVar: !!st1, puanlama: { baslik: String(KISI.puanlama?.baslik ?? ''), aciklama: String(KISI.puanlama?.aciklama ?? ''), toplamBaslik: String(KISI.puanlama?.toplamBaslik ?? '') }, uakToplam };
+  try { uakToplam = uakToplami(yayinlar, esleme, doc?.kalemler ?? []); } catch (h) { console.error('kitaplık ÜAK toplamı:', h.message); }
+  const docentlik = doc && { guncellendi: doc.guncellendi ?? null, kaynak: doc.kaynak ?? null, kalemSayisi: doc.kalemler.length,
+    kosullar: doc.kosullar ?? [], ozet: doc.ozet ?? null, hata: doc.hata ?? null };
+  onbellek = { raflar, yayinlar, eksik, bibVar: !!st1, puanlama: { baslik: String(KISI.puanlama?.baslik ?? ''), aciklama: String(KISI.puanlama?.aciklama ?? ''), toplamBaslik: String(KISI.puanlama?.toplamBaslik ?? '') }, uakToplam, docentlik };
   imza = yeniImza;
   return onbellek;
 }

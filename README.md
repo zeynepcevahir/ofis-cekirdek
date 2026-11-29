@@ -25,6 +25,7 @@ Ofis klasöründe:
 cp kisi.ornek.json kisi.json
 cp ornek/odalar.json odalar.json
 cp ornek/kitaplik.json kitaplik.json
+cp ornek/docentlik.json docentlik.json
 cp -r ornek/durum durum
 node sunucu.mjs
 ```
@@ -37,7 +38,7 @@ Açılış ayarını ve varsa kısayolları kaldırın, sunucuyu durdurun. Kişi
 
 ## Kişisel ayarlar: `kisi.json`
 
-Adınız, hitap, masaüstü ve web sitesi yolları, kitaplıktaki puanlama başlığı, kat adları ve vekil odaları tek dosyada durur: `kisi.json`. Örneği: [`kisi.ornek.json`](kisi.ornek.json). `kisi.json` ve bütün kişisel veriler (`odalar.json`, `durum/`, `gelen/`, `veri/` …) `.gitignore` ile depodan uzak tutulur.
+Adınız, hitap, masaüstü ve web sitesi yolları, kitaplıktaki puanlama başlığı, kat adları ve vekil odaları tek dosyada durur: `kisi.json`. Örneği: [`kisi.ornek.json`](kisi.ornek.json). `kisi.json` ve bütün kişisel veriler (`odalar.json`, `kitaplik.json`, `docentlik.json`, `durum/`, `gelen/`, `veri/` …) `.gitignore` ile depodan uzak tutulur.
 
 ## Testler
 
@@ -47,7 +48,7 @@ Git indeksi testi için Git gerekir. Her push'ta ve PR'da GitHub Actions bu test
 npm test
 ```
 
-`npm` yoksa: `node araclar/devir-testi.mjs`, `node araclar/aktarim-testi.mjs` ve `node araclar/kitaplik-testi.mjs`.
+`npm` yoksa: `araclar/` içindeki `devir-testi.mjs`, `aktarim-testi.mjs`, `kitaplik-testi.mjs` ve `arayuz-testi.mjs` dosyalarını `node` ile çalıştırın.
 
 ## Yenilikler
 

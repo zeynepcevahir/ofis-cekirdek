@@ -31,10 +31,10 @@ const arg = ad => { const i = process.argv.indexOf(ad); return i > 0 ? process.a
 const IZIN = [
   'sunucu.mjs', 'topla.mjs', 'devir.mjs', 'bellek.mjs', 'kitaplik.mjs', 'makine.mjs', 'vekil.mjs', 'kisi.mjs',
   'Ofis.cmd', '.claude/launch.json',
-  'arayuz/index.html', 'arayuz/ofis.js', 'arayuz/ofis3b.js', 'arayuz/agac.js', 'arayuz/kitaplik.js', 'arayuz/ofis.css', 'arayuz/ofis.ico',
+  'arayuz/index.html', 'arayuz/yardim.css', 'arayuz/ofis.js', 'arayuz/ofis3b.js', 'arayuz/agac.js', 'arayuz/kitaplik.js', 'arayuz/ofis.css', 'arayuz/ofis.ico',
   'arayuz/vendor/',
   'telefon/index.html',
-  'araclar/cekirdege-aktar.mjs', 'araclar/devir-testi.mjs', 'araclar/aktarim-testi.mjs', 'araclar/kitaplik-testi.mjs', 'araclar/eslemeyi-uret.mjs', 'araclar/durum-sablonlari.mjs',
+  'araclar/cekirdege-aktar.mjs', 'araclar/devir-testi.mjs', 'araclar/aktarim-testi.mjs', 'araclar/kitaplik-testi.mjs', 'araclar/arayuz-testi.mjs', 'araclar/eslemeyi-uret.mjs', 'araclar/durum-sablonlari.mjs',
   'araclar/telefon-verisi.mjs', 'araclar/telefon-sina.mjs', 'araclar/proje-agaci-svg.mjs', 'araclar/vekil-onerisi.mjs',
   'araclar/vekil-talimati.md', 'araclar/bildirim.ps1', 'araclar/claude-one-getir.ps1', 'araclar/arka-planda-baslat.vbs',
   'araclar/mac-dock-ofis.sh', 'araclar/ofis.icns',
@@ -285,7 +285,7 @@ function izinlileriKopyala(hazirlik) {
 }
 
 // Hedefte bunlardan biri varsa orası bir Ofis klasörüdür; aktarım (--zorla ile de) onları silmez.
-const KISISEL_IZLER = ['kisi.json', 'odalar.json', 'kitaplik.json', 'ayarlar.json', 'durum', 'gelen', 'veri', 'agac', 'paylasim', 'notlar'];
+const KISISEL_IZLER = ['kisi.json', 'odalar.json', 'kitaplik.json', 'docentlik.json', 'ayarlar.json', 'durum', 'gelen', 'veri', 'agac', 'paylasim', 'notlar'];
 const ZARARSIZ = /(^|\/)(\.DS_Store|Thumbs\.db|desktop\.ini)\/?$/i;
 // Var olmayan yolun da gerçek yolu: var olan en yakın üst klasörün gerçek yolu + kalan parçalar.
 function gercekYol(p) {

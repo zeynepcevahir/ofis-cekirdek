@@ -15,18 +15,22 @@ for (const f of ['kitaplik.mjs', 'kisi.mjs']) fs.copyFileSync(path.join(KAYNAK, 
 const SITE = path.join(GECICI, 'site');
 fs.mkdirSync(path.join(SITE, 'images', 'kapak'), { recursive: true });
 const ESL = path.join(GECICI, 'kitaplik.json');
+const DOC = path.join(GECICI, 'docentlik.json'); // her durumda yazılır ya da silinir
 
 let gecti = 0, kaldi = 0;
 const t = (ad, v) => { v ? gecti++ : kaldi++; console.log(v ? 'GEÇTİ' : 'KALDI', ad); };
 
-const betik = `const k = await import(${JSON.stringify(pathToFileURL(path.join(KOK, 'kitaplik.mjs')).href)}); const v = k.kitaplikVerisi(); console.log(JSON.stringify({ u: v.uakToplam, y: v.yayinlar }));`;
+const betik = `const k = await import(${JSON.stringify(pathToFileURL(path.join(KOK, 'kitaplik.mjs')).href)}); const v = k.kitaplikVerisi(); console.log(JSON.stringify({ u: v.uakToplam, y: v.yayinlar, d: v.docentlik ?? null, h: v.hata ?? null }));`;
 // Her durum ayrı süreçte (modülün önbelleği dosya zamanına bakar; aynı milisaniyede yazılan iki dosya karışmasın)
-function hesapla(esleme) {
+// docentlik: nesne → JSON olarak yazılır; metin → olduğu gibi (bozuk dosya denemesi); undefined → dosya yok
+function hesapla(esleme, docentlik) {
   const adlar = Object.keys(esleme.yayinlar ?? {});
   fs.writeFileSync(path.join(SITE, 'yayinlar.bib'), adlar.map(ad => `@book{${ad}, title={${ad}}, year={2025}}`).join('\n'));
   fs.writeFileSync(ESL, JSON.stringify({ raflar: [{ id: 'r' }], ...esleme }));
+  if (docentlik === undefined) fs.rmSync(DOC, { force: true });
+  else fs.writeFileSync(DOC, typeof docentlik === 'string' ? docentlik : JSON.stringify(docentlik));
   return JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', betik],
-    { encoding: 'utf8', env: { ...process.env, OFIS_SITE: SITE, OFIS_KITAPLIK: ESL, OFIS_KISI: path.join(GECICI, 'yok.json') }, stdio: ['ignore', 'pipe', 'ignore'] }).trim());
+    { encoding: 'utf8', env: { ...process.env, OFIS_SITE: SITE, OFIS_KITAPLIK: ESL, OFIS_DOCENTLIK: DOC, OFIS_KISI: path.join(GECICI, 'yok.json') }, stdio: ['ignore', 'pipe', 'ignore'] }).trim());
 }
 const kalemBul = (u, anahtar) => u?.maddeler.flatMap(m => m.kalemler).find(k => k.anahtarlar.includes(anahtar));
 
@@ -102,7 +106,97 @@ const kalemBul = (u, anahtar) => u?.maddeler.flatMap(m => m.kalemler).find(k => 
     const u = v.uakToplam;
     t('gerçek kitaplık: toplam = kesin + koşullu, sayılar sonlu', [u.toplam, u.sonrasi, u.bekleyenPuan, u.kosulluPuan].every(Number.isFinite) && u.kesin === u.toplam - u.kosulluPuan);
     t('gerçek kitaplık: doktora sonrası toplamı aşmaz', u.sonrasi <= u.toplam);
+    if (u.yayin && u.yayinDisi) t('gerçek kitaplık: yayın + yayın dışı = toplam', Math.abs(u.yayin.toplam + u.yayinDisi.toplam - u.toplam) < 0.01 && Math.abs(u.yayin.kesin + u.yayinDisi.kesin - u.kesin) < 0.01);
   } else console.log('ATLANDI gerçek kitaplık (yayinlar.bib ya da kayıt yok)');
+}
+
+// 9. Doçentlik takibi (docentlik.json; uydurma veri): yoksa eski davranış, kalemler yayınlarla aynı kurallarla katılır
+{
+  const yayinlar = { y1: { raf: 'r', donem: 'sonra', uak: { madde: '4-c', puan: 10 } } };
+  const kurallar = { sinirlar: [{ ad: 'Madde 5 toplamı', onEk: '5', enCok: 10 }, { ad: 'Madde 9 toplamı', onEk: '9', enCok: 6 }] };
+  const yok = hesapla({ yayinlar, uakKurallari: kurallar });
+  t('docentlik.json yoksa eski davranış (yalnız yayınlar, docentlik alanı yok)', yok.u?.toplam === 10 && yok.u.kesin === 10 && yok.d === null && yok.h === null && yok.u.yayinDisi.toplam === 0);
+  const kalem = (madde, puan, ek = {}) => ({ ad: `Deneme ${madde}`, madde, puan, donem: 'sonra', kosul: null, temkinli: null, dogrulanmadi: false, not: null, ...ek });
+  const doc = { guncellendi: '2030-01-01', kaynak: 'deneme', kalemler: [kalem('5-a', 8), kalem('5-b', 7), kalem('9-a', 2)],
+    kosullar: [{ ad: 'Koşul A', durum: 'tamam', detay: 'x' }, { ad: 'Koşul B', durum: 'eksik' }, { ad: 'Koşul C', durum: 'bilinmiyor' }],
+    ozet: { temkinli: 1, temkinliSonrasi: 2, genis: 3, genisSonrasi: 4 } };
+  const v = hesapla({ yayinlar, uakKurallari: kurallar }, doc);
+  const m5 = v.u?.maddeler.find(m => m.madde === '5');
+  t('yayın dışı kalemler madde tavanıyla katılır (8 + 7 → 10)', m5?.ham === 15 && m5.sayilan === 10 && m5.sinir === 10 && v.u.notlar.some(n => n.includes('Madde 5 toplamı')));
+  t('yayın ve yayın dışı alt toplamları ayrı (10 + 12 = 22)', v.u?.toplam === 22 && v.u.yayin.kesin === 10 && v.u.yayinDisi.kesin === 12 && v.u.sonrasi === 22);
+  t('koşullar ve özet yanıta geçer (bilinmeyen durum → belirsiz)', v.d?.guncellendi === '2030-01-01' && v.d.kosullar.map(k => k.durum).join() === 'tamam,eksik,belirsiz' && v.d.ozet.temkinli === 1 && v.d.hata === null);
+  // donem=once doktora sonrasına girmez; temkinli sayı/metin ve doğrulanmamış kalem bekleyene geçer; koşullu kalem kesine girmez
+  const d2 = { kalemler: [kalem('5-a', 3, { donem: 'once' }), kalem('7-c', 5, { temkinli: 0, kosul: 'Belge gelirse' }), kalem('7-c', 4, { temkinli: 1 }),
+    kalem('7-a', 6, { temkinli: 'Sayılması belirsiz.' }), kalem('7-b', 2, { dogrulanmadi: true, temkinli: 2 }), kalem('9-a', 2, { kosul: 'Ek sayılırsa' })] };
+  const w = hesapla({ yayinlar: {}, uakKurallari: kurallar }, d2).u;
+  t('donem=once toplama girer, doktora sonrasına girmez', w?.toplam === 6 && w.sonrasi === 3);
+  t('temkinli 0 + koşul → bekleyen, koşullu değil; temkinli 1 → 1 sayılır, 3 bekler', w?.yayinDisi.bekleyenPuan === 5 + 3 + 6 + 2 && w.kosulluPuan === 2 && w.kesin === 4);
+  t('temkinli metin ve doğrulanmamış kalem → puanın tamamı bekler', w?.maddeler.find(m => m.madde === '7')?.sayilan === 1);
+  // Bozuk dosya Kitaplık'ı düşürmez
+  const b = hesapla({ yayinlar }, '{ bozuk json');
+  t('bozuk docentlik.json → yayınlar sayılır, hata docentlik alanında', b.u?.toplam === 10 && b.y.length === 1 && b.h === null && /bozuk/.test(b.d?.hata ?? '') && b.d.kosullar.length === 0);
+  const g = hesapla({ yayinlar }, { kalemler: [kalem('5-a', 2), { ad: 'maddesiz', puan: 3 }, kalem('5-b', -1)], kosullar: 'yok' });
+  t('geçersiz kalemler atlanır, geçerli olan sayılır', g.u?.toplam === 12 && /2 kalem geçersiz/.test(g.d?.hata ?? '') && g.d.kosullar.length === 0);
+}
+
+// 10. Uzmanın özeti: kesin, koşullu, geniş alanları ve döküm metinleri yanıta geçer (karşılaştırma arayüzde)
+{
+  const kalem = (madde, puan, ek = {}) => ({ ad: `Deneme ${madde}`, madde, puan, donem: 'sonra', ...ek });
+  const ozet = { kesin: 1, kesinSonrasi: 2, kosullu: 3, kosulluSonrasi: 4, temkinli: 4, temkinliSonrasi: 6, genis: 7, genisSonrasi: 8, bilinmeyen: 9,
+    dokum: { kesin: 'Deneme dökümü', bos: '', sayi: 5 } };
+  const v = hesapla({ yayinlar: {} }, { kalemler: [kalem('9-a', 1)], ozet });
+  const o = v.d?.ozet ?? {};
+  t('özet: kesin, kesinSonrasi, kosullu, kosulluSonrasi, genis, genisSonrasi geçer; bilinmeyen alan geçmez',
+    o.kesin === 1 && o.kesinSonrasi === 2 && o.kosullu === 3 && o.kosulluSonrasi === 4 && o.genis === 7 && o.genisSonrasi === 8 && o.temkinli === 4 && !('bilinmeyen' in o));
+  t('özet: döküm yalnız dolu metinlerle geçer', o.dokum?.kesin === 'Deneme dökümü' && Object.keys(o.dokum).length === 1);
+  const d = hesapla({ yayinlar: {} }, { kalemler: [kalem('9-a', 1)], ozet: { temkinli: 1 } }).d;
+  t('özet: döküm yoksa alan yok', d?.ozet.temkinli === 1 && !('dokum' in d.ozet));
+}
+// 11. Bekleyen ("kabul edilirse") puan madde ve alt grup tavanlarına göre kırpılır
+{
+  const kurallar = { sinirlar: [{ ad: '3-g ve 3-h birlikte', maddeler: ['3-g', '3-h'], enCok: 5 }, { ad: 'Madde 9 toplamı', onEk: '9', enCok: 6 }] };
+  const kalem = (madde, puan, ek = {}) => ({ ad: `Deneme ${madde}`, madde, puan, donem: 'sonra', ...ek });
+  const { u } = hesapla({ yayinlar: {
+    k1: { raf: 'r', uak: { madde: '3-g', puan: 12 } },
+    k2: { raf: 'r', temkinli: 'Tezden üretilmiş sayılabilir.', uak: { madde: '3-h', puan: 5 } } }, uakKurallari: kurallar },
+  { kalemler: [kalem('9-a', 2), kalem('9-b', 5, { temkinli: 'Sayılması belirsiz.' }), kalem('9-c', 3, { temkinli: 'Bu da belirsiz.' })] });
+  const k2 = kalemBul(u, 'k2');
+  t('alt grup tavanı doluysa (3-g 5/5) 3-h bekleyeni 0; kırpılan notta', k2?.bekleyen === 0 && k2.bekleyenHam === 5 && /5 puan kırpıldı/.test(k2.not));
+  const m9 = u?.maddeler.find(m => m.madde === '9')?.kalemler ?? [];
+  const b9 = m9.find(k => k.madde === '9-b'), c9 = m9.find(k => k.madde === '9-c');
+  t('madde 9: 2 sayılıyor, tavan 6 → bekleyen en çok 4 (5 → 4)', b9?.bekleyen === 4 && b9.bekleyenHam === 5 && /en çok 4 puan \(1 puan kırpıldı\)/.test(b9.not));
+  t('aynı tavandaki ikinci bekleyen kalan payı paylaşır (pay kalmadı → 0)', c9?.bekleyen === 0 && c9.bekleyenHam === 3);
+  t('bekleyen toplamı kırpılmış değerlerle (0 + 4 + 0); kesin toplam değişmez', u?.bekleyenPuan === 4 && u.toplam === 7 && u.yayinDisi.bekleyenPuan === 4);
+  const genis = hesapla({ yayinlar: {}, uakKurallari: kurallar }, { kalemler: [kalem('9-b', 3, { temkinli: 'Belirsiz.' })] }).u;
+  const g9 = genis?.maddeler[0].kalemler[0];
+  t('tavanda yer varsa kırpılmaz, bekleyenHam yok', g9?.bekleyen === 3 && g9.bekleyenHam === undefined && !/kırpıldı/.test(g9.not));
+}
+// 12. Bekleyen iki satıra ayrılır: teyit bekleyen ve henüz gerçekleşmemiş (süren iş)
+{
+  const kalem = (madde, puan, ek = {}) => ({ ad: `Deneme ${madde}`, madde, puan, donem: 'sonra', ...ek });
+  const { u } = hesapla({ yayinlar: { p1: { raf: 'r', dogrulanmadi: true, kosul: 'Çalışma sürüyor', uak: { madde: '4-c', puan: 2 } } } }, { kalemler: [
+    kalem('7-c', 5, { dogrulanmadi: true, kosul: 'Proje sürüyor; başarıyla tamamlanınca 5 puan' }),
+    kalem('7-c', 4, { dogrulanmadi: true, kosul: 'Belge gerekli' }),
+    kalem('7-a', 3, { temkinli: 'Sayılması belirsiz.' }),
+    kalem('7-b', 2, { kosul: 'Proje sürüyor' })] });
+  const m7 = u?.maddeler.find(m => m.madde === '7')?.kalemler ?? [];
+  t('doğrulanmamış + "sürüyor/tamamlanınca" → gerceklesmedi; doğrulanmış koşullu kalem değil', m7.filter(k => k.gerceklesmedi).length === 1 && m7[0].gerceklesmedi === true && kalemBul(u, 'p1')?.gerceklesmedi === true);
+  t('teyit bekleyen 4 + 3, henüz gerçekleşmemiş 5 + 2; toplam bekleyen 14', u?.teyitBekleyenPuan === 7 && u.gerceklesmemisPuan === 7 && u.bekleyenPuan === 14);
+  t('alt toplamlarda da ayrım (yayın dışı: teyit 7, gerçekleşmemiş 5)', u?.yayinDisi.teyitBekleyenPuan === 7 && u.yayinDisi.gerceklesmemisPuan === 5 && u.yayin.gerceklesmemisPuan === 2);
+}
+// 13. Çift sayım koruması: docentlik.json'dan yayın maddesi (1–4, 8, 12) gelirse sayılmaz, uyarı yazılır
+{
+  const kalem = (madde, puan, ek = {}) => ({ ad: `Deneme ${madde}`, madde, puan, donem: 'sonra', ...ek });
+  const v = hesapla({ yayinlar: { y1: { raf: 'r', uak: { madde: '4-c', puan: 10 } } } },
+    { kalemler: [kalem('4-c', 10), kalem('8-b', 3), kalem('12-c', 1), kalem('1', 2), kalem('3-d', 5), kalem('9-a', 2)] });
+  t('yayın maddesindeki 5 kalem sayılmaz; madde 9 kalemi sayılır', v.u?.toplam === 12 && v.u.yayinDisi.toplam === 2 && v.d?.kalemSayisi === 1);
+  t('uyarı docentlik.hata alanında, maddeleriyle', /5 kalem yayın maddesinde \(4-c, 8-b, 12-c, 1, 3-d\)/.test(v.d?.hata ?? '') && /Kitaplık'ta tutulur/.test(v.d.hata));
+}
+// 14. Kısmen temkinli ve koşullu kalem: sayılan kısım koşullu sayılır (kasıtlı), kalan bekler
+{
+  const v = hesapla({ yayinlar: {} }, { kalemler: [{ ad: 'Deneme', madde: '9-a', puan: 4, temkinli: 1, kosul: 'Ek sayılırsa', donem: 'sonra' }] }).u;
+  const k = v?.maddeler[0].kalemler[0];
+  t('kısmen temkinli + koşullu: 1 puan koşullu (kesine girmez), 3 bekler', v?.toplam === 1 && v.kosulluPuan === 1 && v.kesin === 0 && k?.bekleyen === 3 && k.kosul === 'Ek sayılırsa');
 }
 
 console.log(`\n${gecti} geçti, ${kaldi} kaldı`);

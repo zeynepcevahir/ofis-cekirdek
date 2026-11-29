@@ -2,6 +2,21 @@
 
 Her sürümde ne değişti, kendi Ofis'inize uygularken nelere dikkat etmeniz gerekir? En yeni sürüm en üstte.
 
+## 0.3.0 · 2026-11-29 · Kitaplık doçentlik takibine bağlandı, hasat dalı, yardım paneli
+
+- **Kitaplık doçentlik takibine bağlandı** (`docentlik.json`, isteğe bağlı; örneği `ornek/docentlik.json`):
+  - Yayın dışı kalemler (atıf, ders, proje …) yayınlarla aynı madde gruplarında sayılır.
+  - Zorunlu koşullar listesi görünür: tamam, eksik, belirsiz.
+  - Puanlar kesin, koşullu ve bekleyen olarak ayrılır. Bekleyen puan da madde tavanına göre kırpılır.
+  - Yayın maddeleri bu dosyadan gelirse çift sayılmasın diye atlanır.
+- **Ağaç:** 30 günlük hasat dalı ve oradan "Kitaplıkta gör".
+- **Pano:** "?" yardım paneli (`arayuz/yardim.css`).
+- **Tek ortak kitaplık yükleyicisi;** pano ve Kitaplık aynı veriyi kullanır.
+- **Erişilebilirlik düzeltmeleri.**
+- **Testler:** yeni `araclar/arayuz-testi.mjs`; CI'da da çalışır.
+
+**Kendi Ofis'inize uygularken:** Doçentlik takibi tutuyorsanız `ornek/docentlik.json`'u örnek alıp `docentlik.json` yazın. Bu dosya kişiseldir ve `.gitignore`'dadır; açık depoya girmez.
+
 ## 0.2.3 · 2026-11-29 · İlahiyat kuralları hazır, otomatik testler
 
 - **Kitaplık İlahiyat temel alanı doçentlik tablosuyla hazır gelir:**

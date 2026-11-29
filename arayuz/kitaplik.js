@@ -131,7 +131,30 @@
     return null;
   }
 
-  function puanOzeti() {
+  // Uzmanın özetini (docentlik.json → ozet) Kitaplık'ın hesabıyla karşılaştırır. Uzmanın "temkinli"si kesin + koşulludur;
+  // karşılığı u.toplam (u.kesin değil). Kesin ve doktora sonrası da varsa karşılaştırılır. Aynıysa tek kısa satır,
+  // farklıysa hangi sayının farklı olduğu (iki değer birlikte; biri sessizce seçilmez). Karşılaştırılacak sayı yoksa ''.
+  function uzmanKarsilastir(ozet, u) {
+    if (!ozet || !u) return '';
+    const sayi = x => Number.isFinite(x);
+    const ciftler = [['toplam (kesin + koşullu)', ozet.temkinli, u.toplam], ['doktora sonrası', ozet.temkinliSonrasi, u.sonrasi],
+      ['kesin', ozet.kesin, u.kesin]]
+      .filter(([, a, b]) => sayi(a) && sayi(b));
+    if (!ciftler.length) return '';
+    const farklar = ciftler.filter(([, a, b]) => Math.abs(a - b) > 0.005);
+    if (!farklar.length) {
+      const ana = [ozet.temkinli, ozet.temkinliSonrasi].filter(sayi);
+      return `uzmanın hesabıyla aynı${ana.length ? ` (${ana.join(' / ')})` : ''}`;
+    }
+    return `uzmanın hesabından farklı: ${farklar.map(([ad, a, b]) => `${ad} uzmanda ${a}, Kitaplık'ta ${b}`).join('; ')}`;
+  }
+
+  // Kısmen temkinli ve koşullu kalemin sayılan kısmı koşullu sayılır (kitaplik.mjs → disKalem); ipucu bunu açıklar.
+  const KOSULLU_IPUCU = 'Koşulu sağlanınca kesinleşecek puan. Kısmen temkinli bir kalem koşulluysa, sayılan kısmı da koşullu sayılır (koşul bütün kalemin; sağlanmadan kesin sayılmaz).';
+
+  const guncelVeri = () => veri;
+  function puanOzeti(v = guncelVeri()) {
+    const veri = v;
     const u = veri.uakToplam;
     if (!u) return '';
     const baslik = veri.puanlama?.baslik || 'ÜAK';
@@ -153,18 +176,48 @@
     const haric = kural.doktoraSonrasiHaricMadde === undefined ? '3' : kural.doktoraSonrasiHaricMadde;
     const kesin = Number.isFinite(u.kesin) ? u.kesin : u.toplam - (u.kosulluPuan ?? 0);
     const kaynak = [kural.kaynak, kural.yururluk && `yürürlük ${kural.yururluk}`, kural.sonDenetim && `son denetim ${kural.sonDenetim}`].filter(Boolean).join(' · ');
+    // Doçentlik takibi (docentlik.json): yayın dışı kalemler toplama katılır; zorunlu koşullar ve uzmanın özeti olduğu gibi.
+    // Uzmanın özeti Kitaplık'ın hesabından farklıysa ikisi de görünür (biri sessizce seçilmez).
+    const doc = veri.docentlik;
+    const altSatir = u.yayin && u.yayinDisi ? `Yayın: ${u.yayin.kesin} · Yayın dışı: ${u.yayinDisi.kesin}` : '';
+    const ozet = doc?.ozet ?? null;
+    const uzman = uzmanKarsilastir(ozet, u);
+    const uzmanDokum = ozet?.dokum ? `<p><b>${kacis('Uzmanın dökümü')}</b></p><ul>${Object.entries(ozet.dokum).map(([a, m]) => `<li>${kacis(`${a}: ${m}`)}</li>`).join('')}</ul>` : '';
+    // Bekleyen iki satır: teyit bekleyen (temkinli ya da belirsiz) ve henüz gerçekleşmemiş (süren iş). Eski sunucu
+    // yanıtında ayrım yoksa tek satır.
+    const ayrik = Number.isFinite(u.teyitBekleyenPuan) && Number.isFinite(u.gerceklesmemisPuan);
+    const bekleyenSatirlari = ayrik
+      ? [u.teyitBekleyenPuan ? `<small class="puan-bekleyen">${kacis(`+${u.teyitBekleyenPuan} puan teyit bekliyor (temkinli ya da belirsiz; toplama katılmadı)`)}</small>` : '',
+        u.gerceklesmemisPuan ? `<small class="puan-bekleyen">${kacis(`+${u.gerceklesmemisPuan} puan henüz gerçekleşmedi (süren iş; tamamlanınca, toplama katılmadı)`)}</small>` : ''].join('')
+      : u.bekleyenPuan ? `<small class="puan-bekleyen">${kacis(`+${u.bekleyenPuan} puan kanıt ya da teyit bekliyor (toplama katılmadı)`)}</small>` : '';
+    const IM = { tamam: ['✓', 'tamam'], eksik: ['✕', 'eksik'], belirsiz: ['?', 'belirsiz'] };
+    const kosullar = doc?.kosullar?.length ? `<div class="puan-kosullar"><b>${kacis('Zorunlu koşullar')}</b><ul>${doc.kosullar.map(k => {
+      const [im, ad] = IM[k.durum] ?? IM.belirsiz;
+      return `<li class="kosul-${kacis(k.durum)}"${k.detay ? ` title="${kacis(k.detay)}"` : ''}><span class="kosul-im" role="img" aria-label="${kacis(ad)}">${im}</span> ${kacis(k.ad)}${k.detay ? ` <small class="soluk">${kacis(k.detay)}</small>` : ''}</li>`;
+    }).join('')}</ul></div>` : '';
+    const takip = doc ? `<p class="puan-kaynak soluk">${kacis(`Doçentlik takibi: ${doc.guncellendi ?? 'tarih yok'} · ayrıntı DOCENTLIK-TAKIP.md`)}</p>` : '';
+    const docHata = doc?.hata ? `<p class="puan-uyari">${kacis(`${doc.hata} (yalnız geçerli kalemler sayıldı)`)}</p>` : '';
+    const uyari = doc && !(doc.hata && !doc.kalemSayisi)
+      ? 'Yayın dışı kalemler (atıf, proje, eğitim-öğretim …) ve zorunlu koşullar doçentlik takibinden gelir; 100/90 eşiği yukarıdaki koşullarda izlenir, Kitaplık kendisi denetlemez.'
+      : 'Bu toplam yalnız yayınları sayar; 100/90 eşiği ve zorunlu koşullar burada denetlenmez (doçentlik takibi dosyası yok ya da okunamadı).';
     return `<div class="puan-ozeti">
       <div class="puan-ozeti-baslik"><strong>${kacis(`${veri.puanlama?.toplamBaslik || `${baslik} toplamı`} (kesin): ${kesin} puan`)}</strong>
-        ${u.kosulluPuan ? `<small class="puan-kosullu">${kacis(`+${u.kosulluPuan} puan koşullu (koşul sağlanırsa toplam ${u.toplam})`)}</small>` : ''}
-        ${u.bekleyenPuan ? `<small class="puan-bekleyen">${kacis(`+${u.bekleyenPuan} puan kanıt ya da teyit bekliyor (toplama katılmadı)`)}</small>` : ''}
+        ${altSatir ? `<small class="puan-alt">${kacis(altSatir)}</small>` : ''}
+        ${uzman ? `<small class="puan-uzman">${kacis(uzman)}</small>` : ''}
+        ${u.kosulluPuan ? `<small class="puan-kosullu" title="${kacis(KOSULLU_IPUCU)}">${kacis(`+${u.kosulluPuan} puan koşullu (koşul sağlanırsa toplam ${u.toplam})`)}<span class="gizli-okunur">${kacis(` · ${KOSULLU_IPUCU}`)}</span></small>` : ''}
+        ${bekleyenSatirlari}
         ${dokum ? `<small>${kacis(dokum)}</small>` : ''}
         ${Number.isFinite(u.sonrasi) ? `<small class="puan-sonrasi">${kacis(`Doktora sonrası: ${u.sonrasi} / ${esik}${haric ? ` (madde ${haric} hariç)` : ''}${u.donemsiz ? ` · ${u.donemsiz} kalemin dönemi yazılmamış` : ''}${u.karisik ? ` · ${u.karisik} grubun dönemi karışık` : ''}`)}</small>` : ''}</div>
-      <p class="puan-uyari">${kacis('Bu toplam yalnız yayınları sayar; 100/90 eşiği ve zorunlu koşullar burada denetlenmez (atıf, eğitim-öğretim, proje gibi maddeler de yok).')}</p>
+      ${kosullar}
+      <p class="puan-uyari">${kacis(uyari)}</p>
+      ${docHata}
       ${kaynak ? `<p class="puan-kaynak soluk">${kacis(`Kurallar: ${kaynak}`)}</p>` : ''}
+      ${takip}
       <details${puanAcik ? ' open' : ''}>
         <summary>${kacis('Puan dökümü')}</summary>
         ${maddeler}
         ${u.notlar.length ? `<ul class="soluk">${u.notlar.map(n => `<li>${kacis(n)}</li>`).join('')}</ul>` : ''}
+        ${uzmanDokum}
       </details>
     </div>`;
   }
@@ -233,10 +286,22 @@
   function yenidenCiz() { const kap = document.querySelector('#bina'); if (kap) ciz(kap); }
 
   // Sürmekte olan istek varsa onun arkasından yeni bir istek (yeni dosya içeriği kaçmasın)
+  let tazeleSozu = null; // Yenile'nin isteği: kitaplikVerisiAl aynı tıklamada ikinci bir istek açmasın
   function tazele() {
     const once = yukleniyor ?? Promise.resolve();
-    once.then(() => yukle()).then(() => Promise.all((veri?.yayinlar ?? []).map(kapakRengi))).then(() => { if (document.body.dataset.gorunum === 'agac') yenidenCiz(); });
+    const soz = tazeleSozu = once.then(() => yukle());
+    soz.finally(() => { if (tazeleSozu === soz) tazeleSozu = null; });
+    soz.then(() => Promise.all((veri?.yayinlar ?? []).map(kapakRengi))).then(() => { if (document.body.dataset.gorunum === 'agac') yenidenCiz(); });
   }
+
+  // Ortak yükleyici: kitaplik.json sayfada tek yerden alınır (agac.js'in hasat işareti de bunu kullanır).
+  // Önbellek 10 dakika; zorla = true önbelleği atlar. Sürmekte olan istek varsa yenisi açılmaz, onun sonucu döner.
+  window.kitaplikVerisiAl = (zorla = false) => {
+    if (tazeleSozu) return tazeleSozu.then(() => veri);
+    if (yukleniyor) return yukleniyor.then(() => veri);
+    if (veri && !zorla && alindi && Date.now() - alindi < 10 * 60e3) return Promise.resolve(veri);
+    return yukle().then(() => veri);
+  };
 
   window.kitaplikCiz = kap => {
     if (!kap) return;
@@ -246,6 +311,25 @@
       yukle().then(() => Promise.all((veri?.yayinlar ?? []).map(kapakRengi))).then(() => { if (document.body.dataset.gorunum === 'agac') yenidenCiz(); });
     }
   };
+
+  // Bir yayını göster (ağaçtaki "Kitaplıkta gör"): sırtı görünür kılar, ayrıntıyı açar (açıksa açık bırakır) ve
+  // odağı ayrıntı başlığına taşır. Kitaplık henüz çizilmediyse veri beklenir; sırt yoksa kitaplığın başlığına iner.
+  window.kitaplikGoster = async anahtar => {
+    const davranis = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+    if (!veri) await window.kitaplikVerisiAl();
+    if (anahtar && (veri?.yayinlar ?? []).some(y => y.anahtar === anahtar)) { secili = anahtar; yenidenCiz(); }
+    const s = anahtar && sirtBul(anahtar), panel = s && document.querySelector('#kitap-ayrinti');
+    if (!s || !panel) {
+      const k = document.querySelector('#kitaplik');
+      k?.scrollIntoView({ behavior: davranis, block: 'start' }); k?.querySelector('h2')?.focus({ preventScroll: true });
+      return;
+    }
+    // Önce sırt ortaya (anında), sonra ayrıntı görünene kadar (yumuşak); iki yumuşak kaydırma birbirini keserdi
+    s.scrollIntoView({ behavior: 'auto', block: 'center' });
+    panel.querySelector('h3')?.focus({ preventScroll: true });
+    panel.scrollIntoView({ behavior: davranis, block: 'nearest' });
+  };
+  window.kitaplikIslev = { uzmanKarsilastir, puanOzeti, KOSULLU_IPUCU }; // araclar/arayuz-testi.mjs bunları sınar
 
   function sirtBul(anahtar) { return document.querySelector(`.kitaplik .sirt[data-yayin="${CSS.escape(anahtar)}"]`); }
   function kitapKapat() {

@@ -1,0 +1,60 @@
+/* Kısa yardım ("?" düğmesi ve açılır panel) ile ağaçtaki hasat işareti. ofis.css'in renk değişkenlerini kullanır;
+   ofis.css'ten sonra yüklenir (index.html). */
+
+/* --- Kısa yardım --- */
+.yardim-yuva { position: relative; }
+.baslik-sira { display: flex; align-items: center; gap: 10px; }
+.yardim-dugme {
+  display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; flex: none;
+  border: 1px solid var(--duvar); border-radius: 50%; background: var(--kagit); color: var(--soluk);
+  font: inherit; font-size: 15px; font-weight: 700; line-height: 1; cursor: pointer;
+}
+.yardim-dugme:hover, .yardim-dugme[aria-expanded="true"] { color: var(--murekkep); border-color: var(--tac); }
+.yardim-dugme:focus-visible, .yardim-kapat:focus-visible { outline: 2px solid #2f5f86; outline-offset: 2px; }
+.yardim-panel {
+  position: absolute; z-index: 40; top: calc(100% + 6px); left: 0;
+  width: min(420px, calc(100vw - 32px)); max-height: min(70vh, 560px); overflow: auto; box-sizing: border-box;
+  padding: 14px 16px 12px; border: 1px solid var(--duvar); border-radius: 10px;
+  background: var(--kagit); color: var(--murekkep); box-shadow: var(--golge), 0 10px 30px rgba(60, 50, 30, .14);
+  font-size: 14px; line-height: 1.45;
+}
+.yardim-panel[hidden] { display: none; }
+.yardim-panel h2 { margin: 0 28px 4px 0; font-size: 17px; font-weight: 600; }
+.yardim-panel h2:focus { outline: none; }
+.yardim-panel h3 { margin: 12px 0 4px; font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--soluk); }
+.yardim-panel p { margin: 0; color: var(--soluk); }
+.yardim-panel dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; margin: 0; }
+.yardim-panel dt { font-weight: 700; }
+.yardim-panel dd { margin: 0; }
+.yardim-renk { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.yardim-renk li { display: grid; grid-template-columns: 92px 1fr; gap: 10px; align-items: start; }
+.yardim-renk .rozet { white-space: nowrap; }
+.yardim-renk li > :first-child { justify-self: start; margin-top: 3px; }
+.yardim-renk .masa { animation: none; }
+.yardim-simge { font-size: 15px; line-height: 1; }
+.yardim-kapat {
+  position: absolute; top: 8px; right: 8px; width: 30px; height: 30px; padding: 0;
+  border: 0; border-radius: 6px; background: none; color: var(--soluk); font-size: 20px; line-height: 1; cursor: pointer;
+}
+.yardim-kapat:hover { background: rgba(0, 0, 0, .05); color: var(--murekkep); }
+@media (max-width: 600px) {
+  .yardim-panel { position: fixed; top: 64px; left: 16px; right: 16px; width: auto; max-height: calc(100vh - 80px); }
+  .yardim-renk li { grid-template-columns: 88px 1fr; }
+}
+
+/* --- Hasat dalı (agac.js): yeni yayımlanan çalışmanın dalında altın halkalı meyve ve "Kitaplıkta gör" --- */
+.hasat-halka { fill: #fff6d6; stroke: #b8862b; stroke-width: 1.6; }
+.hasat-bag { cursor: pointer; }
+.hasat-bag text {
+  font-size: 13px; font-weight: 600; fill: #7d5600; text-decoration: underline;
+  paint-order: stroke; stroke: var(--zemin); stroke-width: 4px; stroke-linejoin: round;
+}
+.hasat-bag:hover text { fill: #5a3e00; }
+.hasat-bag:focus-visible { outline: 2px solid #2f5f86; outline-offset: 3px; border-radius: 3px; }
+.hasat-satir {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 40px; margin: -4px 0 6px 4px; padding: 4px 10px;
+  border: 1px solid #e3cf9a; border-radius: 99px; background: #fff6d6; color: #7d5600;
+  font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+}
+.hasat-satir:focus-visible { outline: 2px solid #2f5f86; outline-offset: 2px; }
+.isaret-hasat { width: 10px; height: 10px; border-radius: 50%; background: #f2c12e; box-shadow: 0 0 0 2px #fff6d6, 0 0 0 3.5px #b8862b; }

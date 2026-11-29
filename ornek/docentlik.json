@@ -1,0 +1,60 @@
+{
+  "_aciklama": "Uydurma örnek doçentlik takibi. Ofis bu dosyayı yalnız okur; yoksa Kitaplık yalnız yayınları sayar. Yayınlar (makale, kitap, bildiri, editörlük: madde 1, 2, 3, 4, 8, 12) burada değil kitaplik.json'da tutulur; burada yalnız yayın dışı kalemler (atıf, ders, proje …) ve zorunlu koşullar durur. Madde kodları ve puanlar örnektir; kendi alanınızın tablosundan alın. Gerçeğini Ofis klasöründe docentlik.json olarak yazın; açık depoya girmez.",
+  "guncellendi": "2026-01-01",
+  "kaynak": "Örnek takip (uydurma veriler)",
+  "kalemler": [
+    {
+      "ad": "Atıflar (örnek: altı atıf)",
+      "madde": "5-a",
+      "puan": 6,
+      "donem": "sonra",
+      "not": "Kesin sayılan örnek kalem."
+    },
+    {
+      "ad": "Lisans dersleri (dört dönem)",
+      "madde": "6-a",
+      "puan": 2,
+      "donem": "sonra"
+    },
+    {
+      "ad": "Süren araştırma projesinde araştırmacı",
+      "madde": "7-b",
+      "puan": 5,
+      "donem": "sonra",
+      "kosul": "Proje tamamlanınca",
+      "dogrulanmadi": true,
+      "not": "Henüz gerçekleşmedi: bekleyen satırında görünür."
+    },
+    {
+      "ad": "Ulusal panelde konuşmacı",
+      "madde": "10-a",
+      "puan": 4,
+      "donem": "sonra",
+      "temkinli": 2,
+      "not": "Temkinli hesapta 2 puan sayılır; kalanı bekler."
+    },
+    {
+      "ad": "Kurum içi seminer",
+      "madde": "10-b",
+      "puan": 2,
+      "donem": "sonra",
+      "temkinli": "Seminerin bu maddeye girip girmediği belirsiz."
+    }
+  ],
+  "kosullar": [
+    {
+      "ad": "Yabancı dil belgesi",
+      "durum": "tamam",
+      "detay": "Örnek: geçerli bir sınav puanı var."
+    },
+    {
+      "ad": "Doktora sonrası puan eşiği",
+      "durum": "eksik",
+      "detay": "Kitaplık toplamına bakın."
+    },
+    {
+      "ad": "Başlıca yazarlık şartı",
+      "durum": "belirsiz"
+    }
+  ]
+}

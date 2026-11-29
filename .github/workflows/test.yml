@@ -30,3 +30,6 @@ jobs:
       - name: Kitaplık testleri
         if: success() || failure()
         run: node araclar/kitaplik-testi.mjs
+      - name: Arayüz testleri
+        if: success() || failure()
+        run: node araclar/arayuz-testi.mjs
