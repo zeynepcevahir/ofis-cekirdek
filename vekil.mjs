@@ -3,7 +3,7 @@
 //   AÇ      : son 14 günde Windows'ta (ve Mac'te) en az ESIK_DK dakika ve en az 2 ayrı gün çalışılmış, OneDrive'da klasörü olan,
 //             Mac'te açık 🛟 vekili ya da son 7 günde etkin bir yöneticisi olmayan oda.
 //   SABİTTEN ÇIKAR: vekili olan ama son 21 günde iki bilgisayarda da hiç çalışılmamış oda (vekil 21 gündür boşta).
-//             (01 Web Sitesi gibi "her zaman hazır" vekiller hariç: KALICI)
+//             ("her zaman hazır" tutulan vekiller hariç, ör. her gün kullanılan bir oda: KALICI)
 import fs from 'node:fs';
 import path from 'node:path';
 import { KOK, YEREL, yerelYol } from './makine.mjs';

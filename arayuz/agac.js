@@ -141,6 +141,9 @@
     const etiketYollari = [];
     let acikAd = ''; // odaktaki dalın adı (önizleme satırı için)
     let uyanSay = 0;
+    // Telefon listesi (≤600 px): dal adları çizimde ~7,5 px'e iner; aynı dallar ağacın altında okunur satırlar olarak
+    // da verilir (ad · evre · son tarih). Satıra dokunmak dala tıklamakla aynı paneli açar. Çizim değişmez.
+    const listeSatirlari = [];
     dallar.forEach((o, i) => {
       const e = EVRE[o.evre] ?? EVRE.yaprak;
       const c = canlilik(o);
@@ -322,6 +325,14 @@
         : `${odak ? 'odakta, ' : ''}${o.gorunenAd}${o.gorunenAd !== o.ad ? ` (${o.ad})` : ''} · ${bilgi.join(' · ')}${silik ? ' · aramaya uymuyor' : ''}`;
       const onizleme = [(odak ? '★ ' : '') + kisaHam(o), ...bilgi].join(' · ');
       // (dizi sonunda ters çevrilir: ince dallar Tab sırasında kendi bölümünden hemen sonra gelsin diye önce eklenir)
+      {
+        const sonTarih = o.isaretsiz ? null : o.durum?.sonTarih;
+        const tarihYazi = tarih ? (gun < 0 ? tarih : `${tarih} kaldı`) : sonTarih && !isNaN(new Date(`${sonTarih}T00:00:00`)) ? new Date(`${sonTarih}T00:00:00`).toLocaleDateString('tr-TR', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+        listeSatirlari.push(`<li${silik ? ' class="silik"' : ''}><button type="button" class="dal-satir" data-id="${kacis(o.id)}" data-k="${kacis(o.tohumAnahtar)}">
+          <span class="dal-satir-ad">${odak ? '★ ' : ''}${kacis(o.gorunenAd)}${sq ? ` <span class="isaret-soru">?${sq > 1 ? sq : ''}</span>` : ''}</span>
+          <span class="dal-satir-evre">${kacis(e.ad)}${o.evreYok ? ' (yazılmamış)' : ''}</span>
+          <span class="dal-satir-tarih${gun !== null && gun <= 7 ? ' yakin' : ''}">${tarihYazi ? `son tarih: ${kacis(tarihYazi)}` : ''}</span></button></li>`);
+      }
       const dalG = `<g class="dal ${c}${silik ? ' silik' : ''}${acik ? ' acik' : ''}${arkada ? ' arka' : ''}"${projeVar ? ` data-genis="${kacis(o.tohumAnahtar)}"` : ''} data-id="${kacis(o.id)}" data-k="${kacis(o.tohumAnahtar)}" data-onizleme="${kacis(onizleme)}" tabindex="${arkada ? -1 : 0}"${arkada ? ' aria-hidden="true"' : ''} role="button" aria-label="${kacis(erisim)}">${g.join('')}</g>`;
       // Açık dal ve kolları ayrı tutulur: en sonda (en üstte) çizilir, Tab dal → 1. bölüm → son bölüm sırasıyla gider
       if (acik) odakParca.push(dalG, ...kollar);
@@ -384,6 +395,7 @@
       <svg class="agac-svg" viewBox="0 0 ${W} ${H}" style="aspect-ratio:${W}/${H};${H > 640 ? `max-height:${H}px` : ''}" role="group" aria-label="${kacis(svgAd)}"><defs>${etiketYollari.join('')}</defs>${parca.join('')}</svg>
       <div class="agac-yakin" role="group" aria-label="Yakınlaştırma"><button type="button" data-z="+" title="Yakınlaştır (+; tam ekranda tekerlek, normalde Ctrl + tekerlek)" aria-label="Yakınlaştır">+</button><button type="button" data-z="-" title="Uzaklaştır (−)" aria-label="Uzaklaştır">−</button><button type="button" data-z="0" title="Başa dön (0)" aria-label="Başa dön">⟲</button></div>
       <p class="agac-onizleme" id="agac-onizleme" aria-hidden="true">${kacis(ilk)}</p>
+      <ul class="agac-liste" aria-label="${kacis(PR ? 'Bölümler listesi' : 'Dallar listesi')}">${listeSatirlari.reverse().join('')}</ul>
       <div class="agac-lejant">${lejant1}</div>${PR ? '' : `<div class="agac-lejant">${lejant2}</div>`}
     </section>`;
     // Arama sonucu, sayfada bir kez kurulan canlı bölgeden duyurulur (yalnız metin değişince)

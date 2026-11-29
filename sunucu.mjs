@@ -18,7 +18,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { topla, ornekYaz, gelenYolu, bellekAyarla, EVRELER, AGAC, durumEvresi } from './topla.mjs';
 import { bellekOlc } from './bellek.mjs';
-import { MAC, ANA_BILGISAYAR, TEK_BILGISAYAR, TEK_KIP_UYARISI, YEREL, atomikYaz, jsonOku, yerelYol, ortakYazabilir, yazmaEngeli, acilisBeklemesiBaslat } from './makine.mjs';
+import { MAC, ANA_BILGISAYAR, TEK_BILGISAYAR, YEREL, atomikYaz, jsonOku, yerelYol, ortakYazabilir, yazmaEngeli, tekKipUyarisi, acilisBeklemesiBaslat, turNabzi } from './makine.mjs';
 import { vekilOnerisi } from './vekil.mjs';
 import { KISI } from './kisi.mjs';
 import { kitaplikVerisi, kapakYolu } from './kitaplik.mjs';
@@ -26,6 +26,24 @@ import { devirTuru, devirDurumu, devirNotuKimligi, macNotuDus, macNotuGeriAl, ma
 
 const KOK = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.OFIS_PORT ?? 3737);
+// Port doluysa orada gerçekten Ofis mi çalışıyor? /veri.json Ofis'in yanıtına benziyorsa "zaten açık" (çıkış 0: başlatıcı
+// yeniden denemesin); değilse başka bir program portu tutuyor (çıkış 1, OFIS_PORT ile başka port seçilebilir).
+function portDolu() {
+  const bitir = (ofis, neden = '') => {
+    if (ofis) { console.log(`Ofis zaten açık: http://localhost:${PORT}`); process.exit(0); }
+    console.error(`Port ${PORT} dolu ve orada Ofis çalışmıyor${neden}. Portu tutan programı kapatın ya da başka bir port seçin (ör. OFIS_PORT=3738).`);
+    process.exit(1);
+  };
+  const istek = http.get({ host: '127.0.0.1', port: PORT, path: '/veri.json', headers: { host: `localhost:${PORT}` }, timeout: 15_000 }, y => {
+    let ham = ''; y.setEncoding('utf8');
+    y.on('data', p => { if (ham.length < 4e6) ham += p; });
+    y.on('end', () => { let j = null; try { j = JSON.parse(ham); } catch {}
+      // Veri toplanamıyorsa Ofis 500 ve kendi iletisini döner: yine Ofis'tir.
+      bitir((y.statusCode === 200 && !!j && Array.isArray(j.odalar) && typeof j.olusturuldu === 'string') || (y.statusCode === 500 && ham === 'veri toplanamadı')); });
+  });
+  istek.on('timeout', () => istek.destroy(new Error('yanıt yok')));
+  istek.on('error', h => bitir(false, ` (${h.message})`));
+}
 let onbellek = null, zaman = 0;
 const OTURUM_KIMLIGI = /^local_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -70,7 +88,7 @@ function odakYaz(odalar) {
 }
 // Akademik ağaç: bir çalışmanın evresini elle değiştir (yalnız 03 katındaki odalar). veri/agac.json
 function evreYaz(odaId, evre) {
-  if (!ortakYazabilir()) return [409, { hata: TEK_BILGISAYAR ? yazmaEngeli() ?? TEK_KIP_UYARISI : "Evre yalnız Windows'taki Ofis'ten değiştirilir (veri/agac.json'u tek bilgisayar yazar)." }];
+  if (!ortakYazabilir()) return [409, { hata: TEK_BILGISAYAR ? yazmaEngeli() ?? tekKipUyarisi() : "Evre yalnız Windows'taki Ofis'ten değiştirilir (veri/agac.json'u tek bilgisayar yazar)." }];
   const oda = eslemeOku().odalar.find(o => o.id === odaId && !o.gizli && o.kat === '03');
   if (!oda) return [404, { hata: 'Akademik katta böyle bir oda yok.' }];
   if (!EVRELER.includes(evre)) return [400, { hata: 'Geçersiz evre.' }];
@@ -157,6 +175,8 @@ function devirGuvenli() { try { return devirDurumu(); } catch (h) { console.erro
 // Dakikada bir: belleği ölç, veriyi topla, hatırlatmaları denetle; her 5. turda hangi odalarda iş döndüğünü geçmişe yaz.
 let tur = 0, turSuruyor = false;
 async function dakikalik() {
+  // Uyku dönüşü: iki tur arası beklenenden çok uzunsa tek kipte açılış beklemesi yeniden başlar (makine.mjs → turNabzi).
+  if (turNabzi()) console.log('uykudan dönüş: öbür bilgisayarın nabzı bekleniyor');
   if (turSuruyor) return; // uyku dönüşü ya da yavaş ölçümde iki tur üst üste binmesin
   turSuruyor = true;
   try {
@@ -173,7 +193,7 @@ async function dakikalik() {
   finally { turSuruyor = false; }
 }
 // Tek kip: ilk tur nabzı yazar; öbür bilgisayarın nabzı eşitlenene dek (birkaç dakika) ortak dosyalara yazılmaz (makine.mjs).
-acilisBeklemesiBaslat();
+acilisBeklemesiBaslat(); turNabzi();
 dakikalik();
 setInterval(dakikalik, 60 * 1000);
 
@@ -236,7 +256,8 @@ function oturumAc(id) {
 function notDus(odaId, metin, kimlik) {
   const oda = eslemeOku().odalar.find(o => o.id === odaId && !o.gizli);
   if (!oda?.durumDosyasi) return [404, { hata: 'Oda bulunamadı.' }];
-  const ham = String(metin ?? '');
+  if (typeof metin !== 'string') return [400, { hata: 'Not metin olmalı.' }];
+  const ham = metin;
   const temiz = ham.replace(/\s+/g, ' ').trim().slice(0, 1000);
   if (!temiz) return [400, { hata: 'Not boş.' }];
   // Ortak dosyaya yazma izni yoksa not paylaşıma bırakılır.
@@ -248,7 +269,7 @@ function notDus(odaId, metin, kimlik) {
 // Okuma ile yazma arasında dosya değiştiyse (yönetici o an düzenliyor, OneDrive eşitledi) yazılmaz: 409 döner.
 function notGeriAl(odaId, satir) {
   if (!ANA_BILGISAYAR || (TEK_BILGISAYAR && devirNotuKimligi(satir))) { onbellek = null; return macNotuGeriAl(odaId, satir); }
-  if (!ortakYazabilir()) return [409, { hata: yazmaEngeli() ?? TEK_KIP_UYARISI }];
+  if (!ortakYazabilir()) return [409, { hata: yazmaEngeli() ?? tekKipUyarisi() }];
   const oda = eslemeOku().odalar.find(o => o.id === odaId && !o.gizli);
   if (!oda?.durumDosyasi || !/^- \[ \] \d{4}-\d\d-\d\d \d\d:\d\d · /.test(String(satir ?? ''))) return [400, { hata: 'Geri alınamadı.' }];
   const dosya = path.join(KOK, gelenYolu(oda.durumDosyasi));
@@ -328,8 +349,11 @@ async function isle(istek, yanit) {
   catch { yanit.writeHead(400); return yanit.end('bozuk adres'); }
   const kok = path.join(KOK, 'arayuz') + path.sep;
   const dosya = path.join(kok, ad);
-  let st = null; try { st = fs.statSync(dosya); } catch {}
-  if (!dosya.startsWith(kok) || !st?.isFile()) { yanit.writeHead(404); return yanit.end('yok'); }
+  // Sembolik bağ izlenmez: dosyanın gerçek yolu da arayuz/ içinde olmalı (arayuz/ içine konmuş bir bağ dışarıyı sunmasın).
+  let st = null, gercek = null;
+  try { st = fs.statSync(dosya); gercek = fs.realpathSync(dosya); } catch {}
+  let gercekKok = null; try { gercekKok = fs.realpathSync(kok) + path.sep; } catch {}
+  if (!dosya.startsWith(kok) || !st?.isFile() || !gercekKok || !gercek?.startsWith(gercekKok)) { yanit.writeHead(404); return yanit.end('yok'); }
   // Sayfa için sıkı içerik politikası: yalnız kendi dosyaları ve sayfadaki satır içi betiklerin (importmap) özetleri.
   // Özet her istekte hesaplanır: index.html değişince sunucuyu yeniden başlatmak gerekmez.
   let html = null;
@@ -352,6 +376,6 @@ http.createServer((istek, yanit) => {
     try { if (!yanit.headersSent) yanit.writeHead(500); yanit.end(); } catch {}
   });
 }).on('error', h => {
-  if (h.code === 'EADDRINUSE') { console.log(`Ofis zaten açık: http://localhost:${PORT}`); process.exit(0); }
+  if (h.code === 'EADDRINUSE') { portDolu(); return; }
   throw h;
 }).listen(PORT, '127.0.0.1', () => console.log(`Ofis açık: http://localhost:${PORT}`));

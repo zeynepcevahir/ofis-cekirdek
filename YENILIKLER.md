@@ -2,6 +2,44 @@
 
 Her sürümde ne değişti, kendi Ofis'inize uygularken nelere dikkat etmeniz gerekir? En yeni sürüm en üstte.
 
+## 0.2.2 · 2026-11-29 · İkinci hakem turu düzeltmeleri
+
+- **Pano daha dayanıklı:** Türleri bozuk tek bir oturum dosyası artık panoyu düşürmüyor. Kayıt atlanır ve sağlık şeridinde sayılır.
+- **Tek kipte iki ana olmaz:**
+  - İki bilgisayar birbirinin taze nabzını görünce durur.
+  - Uykudan uyanınca açılış beklemesi yeniden başlar.
+  - Kip askıdayken de devir notu çıkar.
+  - OneDrive çakışma kopyaları panoda uyarı olarak görünür.
+- **Port dolu mesajı:** Port başka bir programdaysa sunucu bunu açıkça söyler.
+- **Devir özeti:** Önizleme kelimenin ortasından başlamaz.
+- **Kitaplık:**
+  - Kesin, koşullu ve bekleyen puanlar ayrı gösterilir.
+  - "Eşik ve zorunlu koşullar denetlenmez" uyarısı her zaman görünür.
+  - Kurallar dosyasında kaynak, yürürlük ve son denetim alanları var; madde kodları ve eşik koddan kurallara taşındı.
+  - `ornek/kitaplik.json`'da `uakKurallari` şablonu var.
+- **Telefon:** Dokunma hedefleri en az 44 px. Ağaç dal listesi olarak gösterilir.
+- **Aktarım daha güvenli** (`araclar/cekirdege-aktar.mjs`):
+  - Hedef Ofis klasörünün kendisiyse ya da onunla iç içeyse durur.
+  - Hedefte `kisi.json`, `odalar.json`, `veri/`, `durum/` gibi kişisel veriler varsa ya da hedef git'siz ve doluysa `--zorla` ile de durur.
+  - "Kaydedilmemiş değişiklik" denetimi `.gitignore`'daki dosyaları da sayar.
+- **Tarama atlatılamıyor:**
+  - JSON'da kaçışlı Windows yolları, `/home/<ad>`, `[at]` ile gizlenmiş e-postalar, sıfır genişlikli karakterler, tam genişlikli harfler ve `\u` kaçışları yakalanır.
+  - Oda klasörlerinin yollarındaki kullanıcı adları da (öbür bilgisayarınki dahil) aranır.
+  - Commit iletisi de taranır (yeni `commit-msg` kancası).
+  - `OFIS_TARAMA_KISISIZ=1` artık yalnız geçici klasördeki deneme depolarında geçer.
+- **Kurulum:**
+  - Örnek dosya adları ASCII; Mac'te `unzip` yerine `ditto -x -k` önerilir.
+  - Tek kip eşiği 60 dakika olarak düzeltildi.
+  - `OFIS_PORT`, Dock simgesi, yalnız CLI kullananlar ve Mac'teki `~/Library` kaldırma adımları belgelendi.
+  - `package.json` eklendi: `npm start`, `npm test`, Node 20+.
+- **Lisans:** three.js lisansı `arayuz/vendor/three@0.160.0/LICENSE` içinde.
+- **Testler:** yeni `araclar/aktarim-testi.mjs` ve `araclar/kitaplik-testi.mjs`; hepsi `npm test` ile çalışır.
+
+**Kendi Ofis'inize uygularken:**
+- Depoya katkı veriyorsanız kancaları yeniden açın: `git config core.hooksPath .githooks`.
+- Öbür bilgisayarınızdaki kullanıcı adını `tarama.yasak`'a ekleyin.
+- Kendi puan kurallarınızı `kitaplik.json` → `uakKurallari` alanına yazın.
+
 ## 0.2.1 · 2026-11-29 · Daha güvenli tek kip, not önizlemeleri, erişilebilirlik
 
 - **Tek kipte daha güvenli geçiş:**

@@ -1,19 +1,19 @@
 {
   "_aciklama": "Uydurma örnek oda eşlemesi. Gerçeğini araclar/eslemeyi-uret.mjs üretir (Claude'un list_sessions çıktısından).",
   "guncellendi": "2026-01-01T00:00:00.000Z",
-  "katlar": { "02": "Dersler", "03": "Akademik Çalışmalar", "06": "Kod & Dijital" },
+  "katlar": { "02": "Dersler", "03": "Araştırma", "06": "Yazılım" },
   "odalar": [
     { "id": "cg-00000000-0000-0000-0000-000000000001", "grupAdi": "02 Dersler · Edebiyat Tarihi", "ad": "Dersler · Edebiyat Tarihi", "kat": "02",
       "klasorler": ["D:\\OneDrive - Kurum\\Masaüstü\\02 Dersler\\Edebiyat Tarihi"], "durumDosyasi": "durum/02 Dersler · Edebiyat Tarihi.md",
       "oturumlar": ["local_00000000-0000-0000-0000-000000000001"], "gizli": false },
     { "id": "cg-00000000-0000-0000-0000-000000000002", "grupAdi": "03 Akademik · Tez Kitabı", "ad": "Akademik · Tez Kitabı", "kisaAd": "Tez Kitabı", "kat": "03",
-      "klasorler": ["D:\\OneDrive - Kurum\\Masaüstü\\03 Akademik\\Tez Kitabı"], "durumDosyasi": "durum/03 Akademik · Tez Kitabı.md",
+      "klasorler": ["D:\\OneDrive - Kurum\\Masaüstü\\03 Akademik\\Tez Kitabı"], "durumDosyasi": "durum/03 Tez Kitabi.md",
       "oturumlar": ["local_00000000-0000-0000-0000-000000000002"], "gizli": false },
     { "id": "cg-00000000-0000-0000-0000-000000000003", "grupAdi": "03 Akademik · Makale", "ad": "Akademik · Makale", "kat": "03",
       "klasorler": ["D:\\OneDrive - Kurum\\Masaüstü\\03 Akademik\\Makale"], "durumDosyasi": "durum/03 Akademik · Makale.md",
       "oturumlar": ["local_00000000-0000-0000-0000-000000000003"], "gizli": false },
     { "id": "cg-00000000-0000-0000-0000-000000000004", "grupAdi": "06 Ofis", "ad": "Ofis", "kat": "06",
-      "klasorler": ["D:\\OneDrive - Kurum\\Masaüstü\\06 Kod Projeleri\\Ofis"], "durumDosyasi": "durum/06 Ofis.md",
+      "klasorler": ["D:\\OneDrive - Kurum\\Masaüstü\\06 Yazılım\\Ofis"], "durumDosyasi": "durum/06 Ofis.md",
       "oturumlar": ["local_00000000-0000-0000-0000-000000000004"], "gizli": false }
   ]
 }

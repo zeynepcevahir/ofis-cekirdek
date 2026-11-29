@@ -5,7 +5,8 @@
      {{NODE}}: `which node` çıktısı · {{OFIS}}: Ofis klasörünün tam yolu · {{EV}}: ev klasörünüz
      Kurulu kopya: ~/Library/LaunchAgents/{{ETIKET}}.plist
      Yüklemek: launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/{{ETIKET}}.plist
-     Kapatmak: launchctl bootout gui/$(id -u)/{{ETIKET}} ; sonra o dosyayı silin. -->
+     Kapatmak: launchctl bootout gui/$(id -u)/{{ETIKET}} ; sonra o dosyayı silin.
+     Başka port: <dict> içine <key>EnvironmentVariables</key><dict><key>OFIS_PORT</key><string>3838</string></dict> ekleyin. -->
 <plist version="1.0">
 <dict>
     <key>Label</key>

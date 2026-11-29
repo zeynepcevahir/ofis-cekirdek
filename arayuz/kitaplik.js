@@ -141,22 +141,30 @@
       const ad = m.madde === null ? m.ad : `Madde ${m.madde}${m.ad ? ` · ${m.ad}` : ''}`;
       const puan = m.ham === m.sayilan ? `${m.sayilan} puan` : `${m.ham} ham puan, ${m.sayilan} puan sayıldı`;
       const donemAdi = d => d === 'once' ? ' · Dr. öncesi' : d === 'sonra' ? ' · Dr. sonrası' : d === 'karisik' ? ' · dönem karışık' : '';
-      const kalemler = m.kalemler.map(k => `<li>${kacis(`${k.kisaAd}${k.madde ? ` · ${k.madde}` : ''} · ${k.puan} puan${donemAdi(k.donem)}`)}
+      const kalemler = m.kalemler.map(k => `<li>${kacis(`${k.kisaAd}${k.madde ? ` · ${k.madde}` : ''} · ${k.puan} puan${k.yazarSayisi ? ` (${k.yazarSayisi} yazara bölündü)` : ''}${donemAdi(k.donem)}`)}
         ${k.kosul ? `<span class="soluk">${kacis(`(${k.kosul})`)}</span>` : ''}
         ${k.not ? `<span class="soluk">${kacis(k.not)}</span>` : ''}${k.uyari ? ` <span class="soluk">${kacis(k.uyari)}</span>` : ''}</li>`).join('');
       return `<p><b>${kacis(ad)}</b> · ${kacis(puan)}</p><ul>${kalemler}</ul>`;
     }).join('');
+    // Başlık yalnız kesin puanı söyler; koşullu ve bekleyen puan ayrı satırlarda. Eşik ve hariç madde kurallardan
+    // (uakKurallari: doktoraSonrasiEsik, doktoraSonrasiHaricMadde); eski sunucu yanıtında alan yoksa örnek tablo değerleri.
+    const kural = u.kural ?? {};
+    const esik = Number.isFinite(kural.doktoraSonrasiEsik) ? kural.doktoraSonrasiEsik : 90;
+    const haric = kural.doktoraSonrasiHaricMadde === undefined ? '3' : kural.doktoraSonrasiHaricMadde;
+    const kesin = Number.isFinite(u.kesin) ? u.kesin : u.toplam - (u.kosulluPuan ?? 0);
+    const kaynak = [kural.kaynak, kural.yururluk && `yürürlük ${kural.yururluk}`, kural.sonDenetim && `son denetim ${kural.sonDenetim}`].filter(Boolean).join(' · ');
     return `<div class="puan-ozeti">
-      <div class="puan-ozeti-baslik"><strong>${kacis(`${veri.puanlama?.toplamBaslik || `${baslik} toplamı`}: ${u.toplam} puan`)}</strong>
+      <div class="puan-ozeti-baslik"><strong>${kacis(`${veri.puanlama?.toplamBaslik || `${baslik} toplamı`} (kesin): ${kesin} puan`)}</strong>
+        ${u.kosulluPuan ? `<small class="puan-kosullu">${kacis(`+${u.kosulluPuan} puan koşullu (koşul sağlanırsa toplam ${u.toplam})`)}</small>` : ''}
+        ${u.bekleyenPuan ? `<small class="puan-bekleyen">${kacis(`+${u.bekleyenPuan} puan kanıt ya da teyit bekliyor (toplama katılmadı)`)}</small>` : ''}
         ${dokum ? `<small>${kacis(dokum)}</small>` : ''}
-        ${Number.isFinite(u.sonrasi) ? `<small class="puan-sonrasi">${kacis(`Doktora sonrası: ${u.sonrasi} / 90 (madde 3 hariç)${u.donemsiz ? ` · ${u.donemsiz} kalemin dönemi yazılmamış` : ''}${u.karisik ? ` · ${u.karisik} grubun dönemi karışık` : ''}`)}</small>` : ''}
-        ${u.kosulluPuan ? `<small class="soluk">${kacis(`${u.kosulluPuan} puanı koşullu`)}</small>` : ''}
-        ${u.bekleyenPuan ? `<small class="soluk">${kacis(`+${u.bekleyenPuan} puan kanıt ya da teyit bekliyor`)}</small>` : ''}</div>
+        ${Number.isFinite(u.sonrasi) ? `<small class="puan-sonrasi">${kacis(`Doktora sonrası: ${u.sonrasi} / ${esik}${haric ? ` (madde ${haric} hariç)` : ''}${u.donemsiz ? ` · ${u.donemsiz} kalemin dönemi yazılmamış` : ''}${u.karisik ? ` · ${u.karisik} grubun dönemi karışık` : ''}`)}</small>` : ''}</div>
+      <p class="puan-uyari">${kacis('Bu toplam yalnız yayınları sayar; 100/90 eşiği ve zorunlu koşullar burada denetlenmez (atıf, eğitim-öğretim, proje gibi maddeler de yok).')}</p>
+      ${kaynak ? `<p class="puan-kaynak soluk">${kacis(`Kurallar: ${kaynak}`)}</p>` : ''}
       <details${puanAcik ? ' open' : ''}>
         <summary>${kacis('Puan dökümü')}</summary>
         ${maddeler}
         ${u.notlar.length ? `<ul class="soluk">${u.notlar.map(n => `<li>${kacis(n)}</li>`).join('')}</ul>` : ''}
-        <p class="soluk">${kacis('Bu toplam yalnız yayınları sayar; atıf, eğitim-öğretim, proje gibi maddeler ve 100/90 puan ile zorunlu koşullar burada denetlenmez.')}</p>
       </details>
     </div>`;
   }

@@ -10,7 +10,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { bellekEsle } from './bellek.mjs';
-import { MAC, YEREL, yolAnahtari, altinda, atomikYaz, ortakYazabilir } from './makine.mjs';
+import { MAC, TEK_BILGISAYAR, YEREL, yolAnahtari, altinda, atomikYaz, ortakYazabilir, cakismaKopyalari } from './makine.mjs';
 import { KISI, kisiYolu } from './kisi.mjs';
 
 // Sunucu dakikada bir bellek ölçer (bellek.mjs, PowerShell) ve sonucu buraya verir; topla() kendisi ölçmez.
@@ -42,19 +42,18 @@ function guvenliOku(dosya) {
 // --- 1. Oturum kayıtları --------------------------------------------------
 function oturumDosyalari() {
   const sonuc = [];
-  let hesaplar;
-  try { hesaplar = fs.readdirSync(OTURUM_DEPOSU, { withFileTypes: true }); } catch { return sonuc; }
-  for (const h of hesaplar) {
+  // Her klasör okuması ayrı ayrı korunur: okunamayan (izinsiz, o an silinen) tek klasör ötekileri düşürmez.
+  const oku = (klasor, secenek) => { try { return fs.readdirSync(klasor, secenek); } catch { return []; } };
+  for (const h of oku(OTURUM_DEPOSU, { withFileTypes: true })) {
     if (!h.isDirectory()) continue;
     const kok = path.join(OTURUM_DEPOSU, h.name, 'claude-code-sessions');
-    if (!fs.existsSync(kok)) continue;
     // claude-code-sessions/<hesap>/<kurulum>/local_*.json
-    for (const a of fs.readdirSync(kok, { withFileTypes: true })) {
+    for (const a of oku(kok, { withFileTypes: true })) {
       if (!a.isDirectory()) continue;
-      for (const b of fs.readdirSync(path.join(kok, a.name), { withFileTypes: true })) {
+      for (const b of oku(path.join(kok, a.name), { withFileTypes: true })) {
         if (!b.isDirectory()) continue;
         const klasor = path.join(kok, a.name, b.name);
-        const dosyalar = fs.readdirSync(klasor).filter(f => f.startsWith('local_') && f.endsWith('.json')).map(f => path.join(klasor, f));
+        const dosyalar = oku(klasor).filter(f => f.startsWith('local_') && f.endsWith('.json')).map(f => path.join(klasor, f));
         // Eski hesap/kurulum klasörleri (30 gündür hiçbir oturumu değişmemiş) uygulamada görünmez; sayılmaz.
         const enYeni = Math.max(0, ...dosyalar.map(f => { try { return fs.statSync(f).mtimeMs; } catch { return 0; } }));
         if (Date.now() - enYeni > 30 * GUN) continue;
@@ -65,22 +64,33 @@ function oturumDosyalari() {
   return sonuc;
 }
 
+// Oturum kaydının alanları türüyle denetlenir: Claude uygulaması bir alanın türünü değiştirirse (ör. title sayı olur)
+// bozuk kayıt atlanır ve sayılır (saglikDenetimi uyarır); bütün tur düşmez.
+// Dönen: kayıt nesnesi, okunamadıysa null (dosya o an yazılıyor/silinmiş), biçimi bozuksa { bozuk: 'neden' }.
+const zamanCevir = x => typeof x === 'number' ? x : typeof x === 'string' && x.trim() ? (/^\d+$/.test(x.trim()) ? Number(x) : Date.parse(x)) : NaN;
 function oturumOku(dosya) {
   const ham = guvenliOku(dosya);
   if (!ham) return null;
-  try {
-    const j = JSON.parse(ham);
-    return {
-      id: j.sessionId,
-      cli: j.cliSessionId,
-      baslik: j.title ?? '(adsız)',
-      klasor: j.cwd ?? '',
-      sonEtkinlik: j.lastActivityAt ?? j.createdAt ?? 0,
-      olusturma: j.createdAt ?? 0,
-      arsiv: !!j.isArchived,
-      model: j.model ?? null,
-    };
-  } catch { return null; }
+  let j;
+  try { j = JSON.parse(ham); } catch { return { bozuk: 'JSON çözülemedi' }; }
+  if (!j || typeof j !== 'object' || Array.isArray(j)) return { bozuk: 'nesne değil' };
+  if (typeof j.sessionId !== 'string' || !j.sessionId) return { bozuk: 'sessionId' };
+  if (j.title != null && typeof j.title !== 'string') return { bozuk: 'title' };
+  if (j.cwd != null && typeof j.cwd !== 'string') return { bozuk: 'cwd' };
+  if (j.cliSessionId != null && typeof j.cliSessionId !== 'string') return { bozuk: 'cliSessionId' };
+  const olusturma = j.createdAt == null ? 0 : zamanCevir(j.createdAt);
+  const son = j.lastActivityAt == null ? olusturma : zamanCevir(j.lastActivityAt);
+  if (!Number.isFinite(son)) return { bozuk: 'lastActivityAt' };
+  return {
+    id: j.sessionId,
+    cli: j.cliSessionId ?? null,
+    baslik: j.title ?? '(adsız)',
+    klasor: j.cwd ?? '',
+    sonEtkinlik: son,
+    olusturma: Number.isFinite(olusturma) ? olusturma : 0,
+    arsiv: !!j.isArchived,
+    model: typeof j.model === 'string' ? j.model : null,
+  };
 }
 
 // --- 2. Konuşma kaydı boyutu --------------------------------------------
@@ -98,9 +108,9 @@ function kayitYolu(o) {
   return null;
 }
 
-// Kaydın son 16 KB'ındaki en son "timestamp" alanı = son gerçek mesajın zamanı.
+// Kaydın son 64 KB'ındaki en son "timestamp" alanı = son gerçek mesajın zamanı.
 // Satırlar JSON olarak çözülür; yalnız gerçek kullanıcı/asistan mesajlarının zamanı sayılır (araç çıktısının içindeki
-// "timestamp" ya da ayar satırları yanıltmaz). Son 64 KB'ta mesaj yoksa (çok büyük araç çıktısı) 1 MB'a bakılır.
+// "timestamp" ya da ayar satırları yanıltmaz). Son 64 KB'ta mesaj yoksa (çok büyük araç çıktısı) son 1 MB'a bakılır.
 // Dosya boyutu değişmedikçe sonuç önbellekten gelir.
 const zamanOnbellek = new Map();
 // Son toplamadaki oturum → konuşma kaydı yolu (devir.mjs okur)
@@ -137,7 +147,14 @@ export function kuyrukSatirlari(dosya, boyut, uzunluk) {
   const sonuc = [];
   for (const l of satirlar) {
     if (!l.startsWith('{"') || !(l.includes('"type":"assistant"') || l.includes('"type":"user"'))) continue;
-    try { const j = JSON.parse(l); if ((j.type === 'user' || j.type === 'assistant') && !j.isSidechain && j.message) sonuc.push(j); } catch {}
+    // Alan türleri denetlenir (bozuk satır atlanır): message nesne, content metin ya da dizi, zaman metin.
+    try {
+      const j = JSON.parse(l), c = j?.message?.content;
+      if ((j.type !== 'user' && j.type !== 'assistant') || j.isSidechain || !j.message || typeof j.message !== 'object') continue;
+      if ((c != null && typeof c !== 'string' && !Array.isArray(c)) || (j.timestamp != null && typeof j.timestamp !== 'string')) continue;
+      if (Array.isArray(c)) j.message.content = c.filter(b => b && typeof b === 'object');
+      sonuc.push(j);
+    } catch {}
   }
   return sonuc;
 }
@@ -521,11 +538,19 @@ function saglikDenetimi(c, simdi) {
   const u = [];
   if (!c.dosya) u.push('Claude oturum kayıtları bulunamadı. Uygulama güncellendiyse kayıtların yeri değişmiş olabilir; Ofis şu an hiçbir oturumu göremiyor.');
   else if (c.acik >= 5 && c.kayit / c.acik < 0.5) u.push(`Açık ${c.acik} oturumun yalnız ${c.kayit} tanesinin konuşma kaydı bulunabildi; "sıra sende" ve zamanlar eksik olabilir (kayıt klasörü değişmiş olabilir).`);
+  // Biçimi bozuk oturum kayıtları atlanır; çoksa (≥3 ya da toplamın %20'si) Claude biçimi değiştirmiş olabilir.
+  if (c.atlanan >= 3 || (c.atlanan > 0 && c.atlanan / c.dosya >= 0.2)) {
+    const neden = Object.entries(c.atlananNeden ?? {}).map(([k, n]) => `${k}: ${n}`).join(', ');
+    u.push(`${c.dosya} oturum kaydının ${c.atlanan} tanesi biçimi beklenmedik olduğu için atlandı${neden ? ` (${neden})` : ''}; Claude uygulaması kayıt biçimini değiştirmiş olabilir. Bu oturumlar panoda görünmez.`);
+  }
   if (c.okunan >= 5 && c.insanli === 0) u.push('Son günlerdeki konuşma kayıtlarında senin mesajın hiç tanınamadı; kayıt biçimi değişmiş olabilir. "Sıra sende" güvenilir olmayabilir.');
   if (c.yakin >= 3 && !bellekSon) u.push(`Bellek ölçülemedi (${MAC ? 'ps' : 'PowerShell'} ölçümü başarısız).`);
   else if (bellekSon && c.yakin >= 3 && !bellekSon.oturumSurecleri.length) u.push('Hiçbir oturum süreci bulunamadı; Claude Code süreç yolu değişmiş olabilir, bellek bilgisi eksik.');
   else if (bellekSon && simdi - bellekSon.olculdu > 10 * 60 * 1000) u.push('Bellek ölçümü 10 dakikadan eski.');
   else if (bellekSon && bellekSon.oturumSurecleri.length && !bellekSon.claudeMB) u.push('Claude uygulamasının belleği okunamadı (kurulum yolu değişmiş olabilir).');
+  // OneDrive çakışma kopyaları (yalnız gösterilir; uzlaştırma yapılmaz): içlerinde bir not ya da onay kalmış olabilir.
+  let kopyalar = []; try { kopyalar = cakismaKopyalari(); } catch {}
+  if (kopyalar.length) u.push(`OneDrive çakışma kopyası: ${kopyalar.slice(0, 5).join(', ')}${kopyalar.length > 5 ? ` ve ${kopyalar.length - 5} dosya daha` : ''}. Ofis bu kopyaları okumaz; içlerindeki değişiklikleri elle asıl dosyaya aktarıp kopyayı silin.`);
   const k = kotaOku();
   if (k.olculdu && simdi - Date.parse(k.olculdu) > 3 * GUN) u.push(`Kota ölçümü ${Math.round((simdi - Date.parse(k.olculdu)) / GUN)} gün eski; güncel değil.`);
   return { uyarilar: u, sayac: c };
@@ -622,7 +647,8 @@ export function topla() {
 
   // Öz denetim sayaçları: Ofis, Claude'un belge dışı dosya biçimlerine dayanır; bir güncelleme bunları değiştirirse
   // sessizce boş göstermek yerine üstte uyarı verir (saglikDenetimi).
-  const sayac = { dosya: 0, acik: 0, yakin: 0, kayit: 0, okunan: 0, insanli: 0 };
+  const sayac = { dosya: 0, acik: 0, yakin: 0, kayit: 0, okunan: 0, insanli: 0, atlanan: 0 };
+  const atlananNeden = {};
   const gorulenKayitlar = new Set();
   const yeniKayitlar = new Map(), yeniArsiv = [];
   projeKlasorleri = null; // kayıt klasörleri listesi her turda yeniden okunur (sunucu açıkken yeni klasör doğabilir)
@@ -630,48 +656,54 @@ export function topla() {
     sayac.dosya++;
     const o = oturumOku(dosya);
     if (!o) continue;
-    // Arşivlenme anı: oturum dosyası arşivlenince yeniden yazılır; değişme zamanı "son etkinlik"ten yenidir.
-    if (MAC && o.arsiv) { try { o.dosyaDegisti = fs.statSync(dosya).mtimeMs; } catch {} }
-    // Son 24 saatte arşivlenmiş oturum (devir.mjs için; görünümden bağımsız). Arşivlenme anı bilinmez: kaydın son
-    // değişme zamanı da hesaba katılır (uzun süre boşta kalıp iş bitince arşivlenen oturum kaçmasın).
-    if (MAC && o.arsiv && simdi - Math.max(o.sonEtkinlik, o.dosyaDegisti ?? 0) < 30 * GUN) { // yalnız Mac not üretir; Windows'ta bu tarama yapılmaz
-      const odaA = odaBul.get(o.id) ?? klasorIleBul(o.klasor, o.baslik);
-      const y = odaA && odalar.has(odaA) ? kayitYolu(o) : null;
-      // Kaydın son MESAJININ zamanı (dosyanın değişme zamanı değil: arşivleme kayda satır ekleyip onu tazeler)
-      let degisme = 0; try { degisme = y ? sonMesajZamani(y, fs.statSync(y).size) : 0; } catch {}
-      // 30 gün aday kalır: devir.mjs imleci bilinen oturumda yayımlanmamış turu çıkarır, hiç görülmemişte 24 saatten eskiyi atlar
-      if (y && simdi - Math.max(o.sonEtkinlik, degisme) < 30 * GUN) yeniArsiv.push({ id: o.id, odaId: odaA, baslik: o.baslik,
-        sonEtkinlik: Math.max(o.sonEtkinlik, degisme), vekil: o.baslik.startsWith(VEKIL), kayit: y });
-    }
-    if (o.klasor.includes('scratch-workspaces') && o.arsiv) continue;
-    const odaId = odaBul.get(o.id) ?? (o.arsiv ? null : klasorIleBul(o.klasor, o.baslik));
-    const oda = odaId ? odalar.get(odaId) : (o.arsiv ? null : lobi);
-    if (!oda) continue;
-    let boyut = 0, yazildi = 0, okuma = null;
-    if (!o.arsiv) { const y = kayitYolu(o); if (y) { gorulenKayitlar.add(y); yeniKayitlar.set(o.id, y); try {
-      const st = fs.statSync(y); boyut = st.size; yazildi = sonMesajZamani(y, st.size);
-      // "Sıra sende" ve "senin son mesajın" yalnız son 7 günde dokunulmuş oturumlar için okunur.
-      if (simdi - Math.max(o.sonEtkinlik, yazildi) < BOSTA_MS) okuma = bekleyisOku(y, st.size, simdi);
-      sayac.kayit++; if (okuma) { sayac.okunan++; if (okuma.insan > 0) sayac.insanli++; }
-    } catch {} } }
-    if (!o.arsiv) { sayac.acik++; if (simdi - o.sonEtkinlik < 2 * GUN) sayac.yakin++; }
-    // Claude yanıt yazarken kayda mesaj eklenir; son mesajın zamanı uygulamanın "son etkinlik"inden taze olabilir.
-    // Dosyanın değiştirilme zamanı kullanılmaz: uygulama kayda ayar satırları da yazar, o zaman yanıltır.
-    const sonEtkinlik = Math.max(o.sonEtkinlik, yazildi);
-    oda.oturumlar.push({
-      id: o.id, cli: o.cli, baslik: o.baslik, sonEtkinlik, olusturma: o.olusturma, arsiv: o.arsiv,
-      // Yönetici simgesi: odaların yöneticisi 👑, bütün ofisin (06 Ofis) yöneticisi 🏢
-      tac: TAC.some(t => o.baslik.startsWith(t)),
-      vekil: o.baslik.startsWith(VEKIL),
-      simge: TAC.find(t => o.baslik.startsWith(t)) ?? null,
-      bekliyor: okuma?.bekliyor ?? null,
-      // Kullanıcının bu oturuma son yazdığı an (>0 kesin; <0 "en geç bu an"; null bilinmiyor)
-      sonSenden: okuma?.insan ?? null,
-      calisiyor: !o.arsiv && simdi - sonEtkinlik < CALISIYOR_MS && !okuma?.bekliyor,
-      kayitMB: +(boyut / MB).toFixed(1),
-      alarm: boyut >= ESIK.devirMB * MB ? 'devir' : boyut >= ESIK.uyariMB * MB ? 'uyari' : null,
-    });
+    if (o.bozuk) { sayac.atlanan++; atlananNeden[o.bozuk] = (atlananNeden[o.bozuk] ?? 0) + 1; continue; }
+    // Beklenmedik bir hata da yalnız bu kaydı atlatır (bütün tur ve pano düşmesin).
+    try {
+      // Arşivlenme anı: oturum dosyası arşivlenince yeniden yazılır; değişme zamanı "son etkinlik"ten yenidir.
+      if ((MAC || TEK_BILGISAYAR) && o.arsiv) { try { o.dosyaDegisti = fs.statSync(dosya).mtimeMs; } catch {} }
+      // Son 24 saatte arşivlenmiş oturum (devir.mjs için; görünümden bağımsız). Arşivlenme anı bilinmez: kaydın son
+      // değişme zamanı da hesaba katılır (uzun süre boşta kalıp iş bitince arşivlenen oturum kaçmasın).
+      // Devir notunu acil durum bilgisayarı (Mac) ya da tek kipte askıdaki bilgisayar üretir; iki kipte Windows'ta bu tarama yapılmaz.
+      if ((MAC || TEK_BILGISAYAR) && o.arsiv && simdi - Math.max(o.sonEtkinlik, o.dosyaDegisti ?? 0) < 30 * GUN) {
+        const odaA = odaBul.get(o.id) ?? klasorIleBul(o.klasor, o.baslik);
+        const y = odaA && odalar.has(odaA) ? kayitYolu(o) : null;
+        // Kaydın son MESAJININ zamanı (dosyanın değişme zamanı değil: arşivleme kayda satır ekleyip onu tazeler)
+        let degisme = 0; try { degisme = y ? sonMesajZamani(y, fs.statSync(y).size) : 0; } catch {}
+        // 30 gün aday kalır: devir.mjs imleci bilinen oturumda yayımlanmamış turu çıkarır, hiç görülmemişte 24 saatten eskiyi atlar
+        if (y && simdi - Math.max(o.sonEtkinlik, degisme) < 30 * GUN) yeniArsiv.push({ id: o.id, odaId: odaA, baslik: o.baslik,
+          sonEtkinlik: Math.max(o.sonEtkinlik, degisme), vekil: o.baslik.startsWith(VEKIL), kayit: y });
+      }
+      if (o.klasor.includes('scratch-workspaces') && o.arsiv) continue;
+      const odaId = odaBul.get(o.id) ?? (o.arsiv ? null : klasorIleBul(o.klasor, o.baslik));
+      const oda = odaId ? odalar.get(odaId) : (o.arsiv ? null : lobi);
+      if (!oda) continue;
+      let boyut = 0, yazildi = 0, okuma = null;
+      if (!o.arsiv) { const y = kayitYolu(o); if (y) { gorulenKayitlar.add(y); yeniKayitlar.set(o.id, y); try {
+        const st = fs.statSync(y); boyut = st.size; yazildi = sonMesajZamani(y, st.size);
+        // "Sıra sende" ve "senin son mesajın" yalnız son 7 günde dokunulmuş oturumlar için okunur.
+        if (simdi - Math.max(o.sonEtkinlik, yazildi) < BOSTA_MS) okuma = bekleyisOku(y, st.size, simdi);
+        sayac.kayit++; if (okuma) { sayac.okunan++; if (okuma.insan > 0) sayac.insanli++; }
+      } catch {} } }
+      if (!o.arsiv) { sayac.acik++; if (simdi - o.sonEtkinlik < 2 * GUN) sayac.yakin++; }
+      // Claude yanıt yazarken kayda mesaj eklenir; son mesajın zamanı uygulamanın "son etkinlik"inden taze olabilir.
+      // Dosyanın değiştirilme zamanı kullanılmaz: uygulama kayda ayar satırları da yazar, o zaman yanıltır.
+      const sonEtkinlik = Math.max(o.sonEtkinlik, yazildi);
+      oda.oturumlar.push({
+        id: o.id, cli: o.cli, baslik: o.baslik, sonEtkinlik, olusturma: o.olusturma, arsiv: o.arsiv,
+        // Yönetici simgesi: odaların yöneticisi 👑, bütün ofisin (06 Ofis) yöneticisi 🏢
+        tac: TAC.some(t => o.baslik.startsWith(t)),
+        vekil: o.baslik.startsWith(VEKIL),
+        simge: TAC.find(t => o.baslik.startsWith(t)) ?? null,
+        bekliyor: okuma?.bekliyor ?? null,
+        // Kullanıcının bu oturuma son yazdığı an (>0 kesin; <0 "en geç bu an"; null bilinmiyor)
+        sonSenden: okuma?.insan ?? null,
+        calisiyor: !o.arsiv && simdi - sonEtkinlik < CALISIYOR_MS && !okuma?.bekliyor,
+        kayitMB: +(boyut / MB).toFixed(1),
+        alarm: boyut >= ESIK.devirMB * MB ? 'devir' : boyut >= ESIK.uyariMB * MB ? 'uyari' : null,
+      });
+    } catch (h) { sayac.atlanan++; atlananNeden.hata = (atlananNeden.hata ?? 0) + 1; console.error('oturum kaydı atlandı:', path.basename(dosya), h.message); }
   }
+  sayac.atlananNeden = atlananNeden;
 
   // Bellek: her açık oturuma süreç belleği (MB) eşlenir; süreci olmayan oturum bellekte değildir.
   if (bellekSon) bellekEsle([...odalar.values(), lobi].flatMap(o => o.oturumlar.filter(s => !s.arsiv)), bellekSon);
@@ -693,7 +725,7 @@ export function topla() {
     // "Devir zamanı" yalnız güncel 👑 yöneticinin kaydına bakar (birden çok taç varsa en son çalışanı).
     // Yakında çalışmış büyük kol oturumları yalnız uyarı verir; eski, devredilmiş oturumlar arşiv adayıdır.
     // Bir grupta birden çok proje olabilir (ör. bir odada dört çalışma, her birinin kendi 👑 yöneticisi): tek taç kuralı
-    // proje başınadır. Proje adı başlıktan çıkar: "👑 03 Bürde · Yönetici" → "bürde". Uyarı yalnız aynı projede iki taç varsa.
+    // proje başınadır. Proje adı başlıktan çıkar: "👑 03 Makale · Yönetici" → "makale". Uyarı yalnız aynı projede iki taç varsa.
     // Mac'te 👑 yok; odanın 🛟 vekili yönetici gibi sayılır (devir zamanı uyarısı, tek vekil kuralı)
     const taclar = acik.filter(s => s.tac || (MAC && s.vekil));
     // Kalıba uymayan başlıklar da aynı projeye düşsün: "👑 03 Tez yöneticisi (devir 23 Kas)", "👑 02 Yönetici: Edebiyat Tarihi …"

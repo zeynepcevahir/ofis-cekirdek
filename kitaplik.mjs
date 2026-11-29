@@ -98,10 +98,25 @@ const kapakSurumu = anahtar => { const y = kapakGercekYolu(anahtar); try { retur
 const bomsuz = t => t.charCodeAt(0) === 0xFEFF ? t.slice(1) : t; // Windows'ta "UTF-8 (BOM)" ile kaydedilmiş dosya
 const nesne = x => x && typeof x === 'object' && !Array.isArray(x);
 
+// Alana özgü değerler kurallar dosyasından (uakKurallari) okunur; alan yoksa örnek temel alan tablosunun (28.02.2025) değerleri varsayılandır.
+const VARSAYILAN_KURAL = { toplantiMaddeleri: ['8-a', '8-b', '3-ı', '3-i'], doktoraSonrasiEsik: 90, doktoraSonrasiHaricMadde: '3' };
+function kuralBilgisi(kurallar) {
+  const { toplantiMaddeleri = VARSAYILAN_KURAL.toplantiMaddeleri, doktoraSonrasiEsik = VARSAYILAN_KURAL.doktoraSonrasiEsik,
+    doktoraSonrasiHaricMadde = VARSAYILAN_KURAL.doktoraSonrasiHaricMadde } = kurallar;
+  if (!Array.isArray(toplantiMaddeleri) || !toplantiMaddeleri.every(m => typeof m === 'string') ||
+      !Number.isFinite(doktoraSonrasiEsik) || doktoraSonrasiEsik < 0 || !(doktoraSonrasiHaricMadde === null || /^\d+$/.test(String(doktoraSonrasiHaricMadde)))) {
+    throw new Error('ÜAK kuralları geçersiz.');
+  }
+  const yazi = x => typeof x === 'string' && x.trim() ? x.trim() : null;
+  return { kaynak: yazi(kurallar.kaynak), yururluk: yazi(kurallar.yururluk), sonDenetim: yazi(kurallar.sonDenetim),
+    toplantiMaddeleri, doktoraSonrasiEsik, doktoraSonrasiHaricMadde: doktoraSonrasiHaricMadde === null ? null : String(doktoraSonrasiHaricMadde) };
+}
+
 function uakToplami(yayinlar, esleme) {
   const kurallar = esleme.uakKurallari ?? {};
   const { sinirlar = [], kosullu = {}, maddeAdlari = {} } = kurallar;
   if (!nesne(kurallar) || !Array.isArray(sinirlar) || !nesne(kosullu) || !nesne(maddeAdlari)) throw new Error('ÜAK kuralları geçersiz.');
+  const kural = kuralBilgisi(kurallar);
   const ortaklar = new Map(), gruplar = new Map(), notlar = [];
   for (const y of yayinlar) {
     if (!y.uak) continue;
@@ -119,10 +134,16 @@ function uakToplami(yayinlar, esleme) {
     const no = madde?.split('-')[0] || null;
     const kosul = madde && Object.hasOwn(kosullu, madde) ? String(kosullu[madde]) : null;
     const kalem = { anahtarlar: [y.anahtar], kisaAd: y.kisaAd, madde, puan, kosul, donem: y.donem ?? null };
+    if (y.uak.yazarSayisi) kalem.yazarSayisi = y.uak.yazarSayisi;
     // Kanıtı henüz görülmemiş kalem (ör. özet kitabı bulunmamış bildiri) toplamlara girmez; olası puanı ayrıca gösterilir.
     // Ortak grupta doğrulama üye üye tutulur; eşik aşağıda yalnız doğrulanmış üyelerle denetlenir.
     if (typeof ortak === 'string') { kalem.dogrulanmayan = y.dogrulanmadi ? [y.anahtar] : []; ortaklar.set(ortak, kalem); }
     else if (y.dogrulanmadi && puan > 0) { kalem.bekleyen = puan; kalem.puan = 0; kalem.not = `Kanıtı doğrulanınca ${puan} puan (şimdilik toplama katılmadı).`; }
+    // Temkinli tek kayıt (ör. sayılıp sayılmadığı belirsiz editörlük): ortak gruptaki gibi puanı "bekliyor"a geçer
+    if (typeof ortak !== 'string' && y.temkinli) {
+      kalem.temkinli = y.temkinli;
+      if (kalem.puan > 0) { kalem.bekleyen = kalem.puan; kalem.puan = 0; kalem.not = `${y.temkinli} Kabul edilirse ${kalem.bekleyen} puan (şimdilik toplama katılmadı).`; }
+    }
     if (!gruplar.has(no)) {
       const ad = no === null ? 'ÜAK maddesi yok' : Object.hasOwn(maddeAdlari, no) ? String(maddeAdlari[no]) : '';
       gruplar.set(no, { madde: no, ad, ham: 0, sayilan: 0, sinir: null, kalemler: [] });
@@ -169,7 +190,7 @@ function uakToplami(yayinlar, esleme) {
   const toplantilar = new Map(yayinlar.filter(y => y.toplanti).map(y => [y.anahtar, y.toplanti]));
   const secilenler = new Map();
   for (const kalem of kalemler) {
-    if (kalem.not || !['8-a', '8-b', '3-ı', '3-i'].includes(kalem.madde)) continue;
+    if (kalem.not || !kural.toplantiMaddeleri.includes(kalem.madde)) continue;
     const toplanti = toplantilar.get(kalem.anahtarlar[0]);
     if (!toplanti) continue;
     const anahtar = JSON.stringify([kalem.madde.split('-')[0], toplanti]);
@@ -211,9 +232,10 @@ function uakToplami(yayinlar, esleme) {
   const toplam = maddeler.reduce((t, g) => t + g.sayilan, 0);
   const kosulluPuan = kalemler.reduce((t, k) => t + (k.kosul ? sayilan.get(k) : 0), 0);
 
-  // Doktora sonrası (ÜAK: 100 puanın en az 90'ı doktora unvanından sonra; madde 3 bu hesaba hiç girmez).
+  // Doktora sonrası (örnek tablo: 100 puanın en az 90'ı doktora unvanından sonra; madde 3 bu hesaba hiç girmez).
+  // Eşik ve hariç madde kurallardan (doktoraSonrasiEsik, doktoraSonrasiHaricMadde).
   // Yalnız donem='sonra' kalemler; aynı alt grup ve madde sınırları bu alt kümeye ayrıca uygulanır.
-  const madde3Disi = k => k.madde.split('-')[0] !== '3';
+  const madde3Disi = k => kural.doktoraSonrasiHaricMadde === null || k.madde.split('-')[0] !== kural.doktoraSonrasiHaricMadde;
   const sonraKalemleri = kalemler.filter(k => madde3Disi(k) && k.donem === 'sonra');
   const sonraPuan = new Map(sonraKalemleri.map(k => [k, k.puan]));
   const sonraKirp = (enCok, secilen) => { let kalan = enCok; for (const k of secilen) { const y = Math.min(sonraPuan.get(k), kalan); sonraPuan.set(k, y); kalan -= y; } };
@@ -224,7 +246,11 @@ function uakToplami(yayinlar, esleme) {
   const karisik = kalemler.filter(k => madde3Disi(k) && k.puan > 0 && k.donem === 'karisik').length;
   const bekleyenPuan = [...gruplar.values()].flatMap(g => g.kalemler).reduce((t, k) => t + (k.bekleyen ?? 0), 0);
   if (kalemler.some(k => k.donem === 'karisik')) notlar.push('Dönemi karışık bir grup (öncesi ve sonrası birlikte) doktora sonrası hesabına katılmadı.');
-  return { toplam, maddeler, kosulluPuan, sonrasi, donemsiz, karisik, bekleyenPuan, notlar };
+  // kesin: koşullu puan dışındaki toplam (arayüz başlığı); toplam koşullular dahildir.
+  // Bölünmüş (ortak yazarlı) puanlarda kayan nokta artığı görünmesin: iki basamağa yuvarlanır
+  const y2 = x => Math.round(x * 100) / 100;
+  for (const g of maddeler) { g.ham = y2(g.ham); g.sayilan = y2(g.sayilan); }
+  return { toplam: y2(toplam), kesin: y2(toplam - kosulluPuan), maddeler, kosulluPuan: y2(kosulluPuan), sonrasi: y2(sonrasi), donemsiz, karisik, bekleyenPuan: y2(bekleyenPuan), notlar, kural };
 }
 
 // Hata olursa son sağlam veri korunur (hata alanıyla); hiç yoksa boş raflar.
@@ -266,13 +292,20 @@ export function kitaplikVerisi() {
     const yazarlar = kisiler(b.author), editorler = kisiler(b.editor);
     const surum = e.kapaksiz ? 0 : kapakSurumu(anahtar);
     const metin = x => x == null ? null : String(x);
+    // Ortak yazarlık (ÜAK tablosu: çok yazarlı yayında puan yazarlar arasında eşit bölünür). Yalnız yazarSayisi verilen
+    // tek kayıtta bölünür; eski kayıtlarda puan zaten bölünmüş girilmiş olabilir (çift bölme olmasın). Ortak grupta bölünmez.
+    const yazarSayisi = typeof e.uak !== 'string' && Number.isInteger(e.yazarSayisi) && e.yazarSayisi > 1 ? e.yazarSayisi : null;
+    const hamPuan = uak ? Number(uak.puan) || 0 : 0;
+    const puan = yazarSayisi ? Math.round(hamPuan / yazarSayisi * 100) / 100 : hamPuan;
+    const bolmeNotu = yazarSayisi && hamPuan ? `${hamPuan} puan ${yazarSayisi} yazar arasında bölündü: ${String(puan).replace('.', ',')} puan.` : '';
     yayinlar.push({
       anahtar, raf: e.raf, bolum: metin(e.bolum), tez: metin(e.tez), kisaAd: metin(e.kisaAd) ?? b.title ?? anahtar, tur: metin(e.tur), rol: metin(e.rol),
-      oda: metin(e.oda), eklendi: metin(e.eklendi), toplanti: metin(e.toplanti), donem: ['once', 'sonra'].includes(e.donem) ? e.donem : null, dogrulanmadi: e.dogrulanmadi === true,
+      oda: metin(e.oda), eklendi: metin(e.eklendi), toplanti: metin(e.toplanti), temkinli: typeof e.temkinli === 'string' && e.temkinli.trim() ? e.temkinli.trim() : null, donem: ['once', 'sonra'].includes(e.donem) ? e.donem : null, dogrulanmadi: e.dogrulanmadi === true,
       baslik: b.title ?? anahtar, yil: Number(b.year) || null, tarih: b.date ?? null, yazarlar, editorler,
       kunye: kunye(b), isbn: b.isbn ?? null, doi: b.doi ?? null, bag: guvenliBag(b.url) ?? (b.doi ? `https://doi.org/${encodeURI(b.doi)}` : null), not: b.note ?? null,
       kapak: surum > 0, kapakSurum: surum,
-      uak: uak && { madde: metin(uak.madde), ad: String(uak.ad ?? ''), puan: Number(uak.puan) || 0, not: String(uak.not ?? '') },
+      uak: uak && { madde: metin(uak.madde), ad: String(uak.ad ?? ''), puan, ...(yazarSayisi ? { hamPuan, yazarSayisi } : {}),
+        not: [bolmeNotu, String(uak.not ?? '')].filter(Boolean).join(' ') },
     });
   }
   // Raf içinde eskiden yeniye (yeni yayın sağa); aynı yılda tarihe, sonra ada göre

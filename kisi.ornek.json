@@ -9,12 +9,12 @@
   },
   "puanlama": { "baslik": "Puan karşılığı", "aciklama": "örnek tablo" },
   "katAdlari": {
-    "01": "Fakülte", "02": "Dersler", "03": "Akademik Çalışmalar", "04": "Doktora", "05": "Kariyer", "06": "Kod & Dijital", "00": "Diğer"
+    "01": "Fakülte", "02": "Dersler", "03": "Araştırma", "04": "Doktora", "05": "Kariyer", "06": "Yazılım", "00": "Diğer"
   },
-  "genelOnAdlar": ["Akademik", "Doktora", "Dersler", "Kod Projeleri", "Dijital", "Kariyer"],
+  "genelOnAdlar": ["Akademik", "Doktora", "Dersler", "Yazılım", "Dijital", "Kariyer"],
   "vekil": { "kalici": [], "vekilsiz": [] },
   "tarama": {
-    "_aciklama": "araclar/cekirdege-aktar.mjs açık depoda bu sözcükleri, ad/hitabı, oda adlarını, yayın başlıklarını ve bilgisayarın kullanıcı adını arar. 'serbest': genel sayılan sözcükler. 'depoAdresi' doluysa yalnız tam depo adresi sözcük taramasından muaf tutulur.",
+    "_aciklama": "araclar/cekirdege-aktar.mjs açık depoda bu sözcükleri, ad/hitabı, oda adlarını, yayın başlıklarını bilgisayarın kullanıcı adını ve oda klasörlerinin yollarındaki kullanıcı adlarını arar. Öbür bilgisayarınızdaki kullanıcı adını da 'yasak'a yazın. 'serbest': genel sayılan sözcükler. 'depoAdresi' doluysa yalnız tam depo adresi sözcük taramasından muaf tutulur.",
     "depoAdresi": "",
     "yasak": ["Soyadınız", "kurum-alan-adiniz.edu.tr"],
     "serbest": ["Ofis", "Genel", "Akademik", "Doktora", "Dersler", "Dijital", "Kariyer", "Diğer"]

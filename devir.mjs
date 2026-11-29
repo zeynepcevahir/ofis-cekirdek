@@ -21,8 +21,8 @@
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import path from 'node:path';
-import { KOK, MAC, TEK_BILGISAYAR, OZET_NABIZ, TEK_KIP_UYARISI, ACILIS_UYARISI, MAKINE, KARSI, MAKINE_ADI, YEREL, PAYLASIM,
-  atomikYaz, jsonOku, kisaYol, karsiOzeti, ortakYazabilir, tekKipAskida, acilisBekleniyor } from './makine.mjs';
+import { KOK, MAC, TEK_BILGISAYAR, ANA_BILGISAYAR, OZET_NABIZ, ACILIS_UYARISI, MAKINE, KARSI, MAKINE_ADI, YEREL, PAYLASIM, BILGISAYAR_ADI,
+  atomikYaz, jsonOku, kisaYol, karsiOzeti, ortakYazabilir, tekKipAskida, tekKipUyarisi, karsiAcik, acilisBekleniyor, acilisBaslangici } from './makine.mjs';
 import { gelenYolu, kayitlar, sonArsivlenenler, kuyrukSatirlari, insanMi, kisalt } from './topla.mjs';
 
 const DK = 60 * 1000, GUN = 24 * 60 * DK;
@@ -224,17 +224,25 @@ function ozetYaz(v, simdi) {
       sonBaslik: s ? kisalt(s.baslik, 80) : null, vekil: o.oturumlar.some(x => x.vekil), bekleyen: o.bekleyen };
   }).sort((a, b) => b.son - a.son).slice(0, 30);
   const icerik = JSON.stringify(odalar);
+  // Tek kipte nabız rolü de taşır (makine.mjs → tekKipAskida): ana rolünde mi, şu an askıda mı. Değişince hemen yazılır
+  // (öbür bilgisayar en çok bir tur sonra görsün). İki bilgisayar kipinde bu işaretler yazılmaz; nabız eski düzende.
+  const bayrak = TEK_BILGISAYAR ? { kip: 'tek', ana: ANA_BILGISAYAR, askida: tekKipAskida() } : {};
+  const bayrakMetni = JSON.stringify(bayrak);
   const dosya = path.join(PAYLASIM, `${MAKINE}.json`);
   if (ozetSon.icerik === undefined) { // sunucu yeni açıldı: diskteki son yazımı bil
     const j = jsonOku(dosya, null);
     // Tek kipte açılışta ilk nabız hemen yazılır: öbür bilgisayar bu bilgisayarın açıldığını açılış beklemesi içinde görsün.
-    ozetSon = { t: TEK_BILGISAYAR ? 0 : Date.parse(j?.guncellendi ?? 0) || 0, icerik: JSON.stringify(j?.odalar ?? null) };
+    ozetSon = { t: TEK_BILGISAYAR ? 0 : Date.parse(j?.guncellendi ?? 0) || 0, icerik: JSON.stringify(j?.odalar ?? null), bayrak: bayrakMetni };
   }
   const gecen = simdi - ozetSon.t;
+  // Açılış beklemesi (uykudan uyanınca da) son yazımdan sonra başladıysa nabız hemen yazılır.
+  const hemen = TEK_BILGISAYAR && (bayrakMetni !== ozetSon.bayrak || acilisBaslangici() > ozetSon.t);
   // Nabız 30 dk'da bir yenilenir (dakikalık tur için 2 dk pay); tazelik eşiği bunun iki katıdır (makine.mjs → NABIZ_TAZE).
-  if (icerik === ozetSon.icerik ? gecen < OZET_NABIZ - 2 * DK : gecen < OZET_ARALIK) return;
-  atomikYaz(dosya, JSON.stringify({ makine: MAKINE, guncellendi: new Date(simdi).toISOString(), odalar }, null, 2));
-  ozetSon = { t: simdi, icerik };
+  if (!hemen && (icerik === ozetSon.icerik ? gecen < OZET_NABIZ - 2 * DK : gecen < OZET_ARALIK)) return;
+  // bilgisayarAdi: öbür bilgisayar OneDrive çakışma kopyalarını ("<ad>-<BİLGİSAYARADI>.json") tanısın (makine.mjs).
+  atomikYaz(dosya, JSON.stringify({ makine: MAKINE, guncellendi: new Date(simdi).toISOString(), ...bayrak,
+    ...(BILGISAYAR_ADI ? { bilgisayarAdi: BILGISAYAR_ADI } : {}), odalar }, null, 2));
+  ozetSon = { t: simdi, icerik, bayrak: bayrakMetni };
 }
 
 // --- 2. Mac: tur bitince devir notu ---
@@ -261,7 +269,10 @@ function turBitti(girdiler) {
   const cagri = girdiler.slice(0, -1).reverse().find(j => j.type === 'assistant' && araclar(j).some(b => kimler.has(b.id)));
   return !!cagri && araclar(cagri).filter(b => kimler.has(b.id)).every(BITIREN);
 }
-const DEVIR_BASLIK = /(?:^|\n)\s*(?:#{1,3}\s*)?\**\s*devir notu\s*\**\s*:?\s*\**\s*/i; // "Devir notu:", "**Devir notu:**", "## Devir notu" 
+// "Devir notu:", "**Devir notu:**", "**Devir notu**:", "## Devir notu" (satır sonunda). Başlık sayılması için "notu" kelimesi
+// bitmeli ve ardından iki nokta, uzun tire ya da satır sonu gelmeli: "Devir notunda bu oturumun…" ya da "Devir notu bırakıldı." başlık
+// değildir (eskiden "notu" eşleşip özet kelime ortasından, "nda bu oturumun…" diye başlıyordu).
+const DEVIR_BASLIK = /(?:^|\n)[ \t]*(?:#{1,3}[ \t]*)?\**[ \t]*devir notu(?![\p{L}\p{N}])[ \t]*\**[ \t]*(?:[:—–][ \t]*\**|(?=\r?\n|$))\s*/iu;
 function taslakCikar(yeni, tumu = yeni) {
   const sonuclar = yeni.filter(j => j.type === 'user' && Array.isArray(j.message?.content)).flatMap(j => j.message.content.filter(b => b.type === 'tool_result'));
   const basarisiz = new Set(sonuclar.filter(b => b.is_error === true).map(b => b.tool_use_id));
@@ -359,7 +370,7 @@ function macDevirUret(v, simdi) {
     if (!yazilacak && !tamam) { bitmemis.set(s.id, boyut); continue; } // hiçbir şey çıkarılamadı: imleç ilerlemez
     if (yazilacak)
       notYaz({ tur: 'devir', oda: oda.id, odaAd: oda.ad, oturum: s.id, mesaj: son.uuid, baslik: kisalt(s.baslik, 80), vekil: !!s.vekil,
-        zaman: new Date(t).toISOString(), eksik: !tamam || undefined, ...taslak }, yayin);
+        zaman: new Date(t).toISOString(), eksik: !tamam || undefined, ...taslak, ...(TEK_BILGISAYAR ? { tekKip: true } : {}) }, yayin);
     yayin.oturumlar[s.id] = { mesaj: son.uuid, boyut };
     degisti = true;
     atomikYaz(YAYIN, JSON.stringify(yayin, null, 2)); // her nottan hemen sonra: kesinti olursa aynı not ikinci kez çıkmasın
@@ -375,7 +386,7 @@ function notuDenetle(j, kaynak = KARSI) {
   return { id: j.id, oturum: typeof j.oturum === 'string' ? j.oturum : '', oda: j.oda, tur, baslik: metin(j.baslik, 80) ?? '(adsız)', odaAd: metin(j.odaAd, 80), vekil: j.vekil === true, bilincli: j.bilincli === true,
     ozet: tur === 'not' ? (typeof j.ozet === 'string' ? j.ozet.replace(/\s+/g, ' ').trim().slice(0, 1000) : '') : metin(j.ozet, 600),
     istekler: dizi(j.istekler, 140).slice(-3), dosyalar: dizi(j.dosyalar, 160).slice(-12), soru: metin(j.soru, 200),
-    zaman: typeof j.zaman === 'string' && !Number.isNaN(Date.parse(j.zaman)) ? j.zaman : null, eksik: j.eksik === true };
+    zaman: typeof j.zaman === 'string' && !Number.isNaN(Date.parse(j.zaman)) ? j.zaman : null, eksik: j.eksik === true, tekKip: j.tekKip === true };
 }
 // Aynı oturumun aynı anda gelen birden çok notu tek satırda birleştirilir (gün boyu Mac'te çalışılınca yönetici onlarca satır
 // görmesin): son notun özeti ve sorusu, son 3 istek, bütün değişen dosyalar; etiket son notun.
@@ -387,7 +398,9 @@ function birlestir(grup) {
 }
 function satirMetni(j) {
   return [
-    j.tur === 'not' ? `💻 ${j.id.startsWith('windows:') ? "Windows'tan" : "Mac'ten"} not: ${j.ozet}` : `💻 Mac'te çalışıldı (${j.vekil ? '🛟 ' : ''}${j.baslik}${j.turSayisi > 1 ? `, ${j.turSayisi} tur` : ''}${j.bilincli ? ', devir notu' : ''}): ${j.ozet ?? '(özet yok)'}`,
+    // Tek kipte panodan not, doğrudan gelen/'e düşülmüş gibi öneksiz yazılır (tek kullanıcı, tek pano); iki kipte önek kalır.
+    j.tur === 'not' ? (j.tekKip ? j.ozet : `💻 ${j.id.startsWith('windows:') ? "Windows'tan" : "Mac'ten"} not: ${j.ozet}`)
+      : `💻 ${j.id.startsWith('windows:') ? "Windows'ta" : "Mac'te"} çalışıldı (${j.vekil ? '🛟 ' : ''}${j.baslik}${j.turSayisi > 1 ? `, ${j.turSayisi} tur` : ''}${j.bilincli ? ', devir notu' : ''}): ${j.ozet ?? '(özet yok)'}`,
     j.soru ? `bekleyen soru: ${j.soru}` : null,
     j.istekler.length ? `istek: ${j.istekler.join(' / ')}` : null,
     j.dosyalar.length ? `değişen: ${j.dosyalar.map(d => path.basename(d)).join(', ')}` : null,
@@ -424,7 +437,8 @@ function devirAl() {
   const adaylar = [];
   for (const kaynak of [KARSI, MAKINE]) for (const f of dosyalar(DEVIR_KLASOR(kaynak))) {
     const ham = jsonOku(f);
-    if ((TEK_BILGISAYAR || kaynak === MAKINE) && (ham?.tekKip !== true || ham.tur !== 'not')) continue;
+    // Tek kipte askıdaki bilgisayarın notları (panodan not ve oturum devir notu) tekKip işaretlidir.
+    if ((TEK_BILGISAYAR || kaynak === MAKINE) && (ham?.tekKip !== true || (!TEK_BILGISAYAR && ham.tur !== 'not'))) continue;
     adaylar.push({ f, ham, kaynak });
   }
   if (TEK_BILGISAYAR && !adaylar.length) return;
@@ -552,7 +566,12 @@ function buda(simdi) {
 export function devirTuru(v) {
   const simdi = Date.now();
   try { ozetYaz(v, simdi); } catch (h) { console.error('özet yazılamadı:', h.message); }
-  if (TEK_BILGISAYAR) { if (ortakYazabilir()) devirAl(); } // askıda Windows yazar ve alır, Mac beklenir; açılış beklemesinde hiçbiri
+  // Tek kip: yazabilen ana bilgisayar devir notlarını alır. Askıdaki bilgisayar (çoğunlukla Mac) iki kipteki gibi kendi
+  // oturumlarının devir notlarını çıkarır; açılış beklemesinde ikisi de yapılmaz (rol henüz belli değil).
+  if (TEK_BILGISAYAR) {
+    if (ortakYazabilir()) devirAl();
+    else if (!acilisBekleniyor() && tekKipAskida()) macDevirUret(v, simdi);
+  }
   else {
     if (MAC) macDevirUret(v, simdi); else devirAl();
     if (!MAC) try { yoneticiOzetleri(v, simdi); } catch (h) { console.error('yönetici özeti yazılamadı:', h.message); }
@@ -563,7 +582,8 @@ export function devirTuru(v) {
 // Panoya: öbür bilgisayarın son çalışmaları ve son devir notları. Paylaşımdaki dosyalar güvenilmez: biçim denetlenir.
 export function devirDurumu() {
   const k = karsiOzeti();
-  const askida = tekKipAskida(k), acilis = TEK_BILGISAYAR && acilisBekleniyor();
+  // askida: bu bilgisayar yazmıyor; acik: öbür bilgisayar tek kipte açık (Windows ana kalsa da şerit ve uyarı gösterilir)
+  const askida = tekKipAskida(k), acik = karsiAcik(k), acilis = TEK_BILGISAYAR && acilisBekleniyor();
   const karsiOdalar = Array.isArray(k?.odalar) ? k.odalar.filter(o => o && typeof o.id === 'string' && Number.isFinite(o.son)).slice(0, 12)
     .map(o => ({ id: o.id, ad: metin(o.ad, 80) ?? o.id, son: o.son, calisan: Number(o.calisan) || 0, vekil: o.vekil === true, sonBaslik: metin(o.sonBaslik, 80) })) : [];
   const guncellendi = typeof k?.guncellendi === 'string' && !Number.isNaN(Date.parse(k.guncellendi)) ? k.guncellendi : null;
@@ -585,10 +605,10 @@ export function devirDurumu() {
     notlar = Object.entries(a && typeof a === 'object' ? a : {}).filter(([, x]) => x?.oda).sort((x, y) => y[1].t - x[1].t).slice(0, 10)
       .map(([id, x]) => ({ id, oda: x.oda, odaAd: x.odaAd, zaman: x.zaman, ozet: notOnizleme(x), durum: DURUMLAR.has(x.durum) ? x.durum : 'bekliyor' }));
   }
-  if (TEK_BILGISAYAR && !askida && !acilis && !notlar.length) return null;
+  if (TEK_BILGISAYAR && !acik && !acilis && !notlar.length) return null;
   return { makine: MAKINE, makineAdi: MAKINE_ADI[MAKINE], karsiAdi: MAKINE_ADI[KARSI],
-    karsi: guncellendi && (!TEK_BILGISAYAR || askida) ? { guncellendi, odalar: karsiOdalar } : null, notlar,
-    ...(TEK_BILGISAYAR ? { tekKip: true, askida, uyari: acilis ? ACILIS_UYARISI : askida ? TEK_KIP_UYARISI : null } : {}) };
+    karsi: guncellendi && (!TEK_BILGISAYAR || acik) ? { guncellendi, odalar: karsiOdalar } : null, notlar,
+    ...(TEK_BILGISAYAR ? { tekKip: true, askida, uyari: acilis ? ACILIS_UYARISI : acik ? tekKipUyarisi(k) : null } : {}) };
 }
 
 // Testler için (araclar/devir-testi.mjs)

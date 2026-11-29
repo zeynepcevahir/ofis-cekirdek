@@ -1,0 +1,4 @@
+#!/bin/sh
+# Commit iletisinde kişisel bilgi taraması. Bir şey bulunursa commit durur.
+depo=$(git rev-parse --show-toplevel) || exit 1
+exec node "$depo/araclar/cekirdege-aktar.mjs" --ileti "$depo" "$1"

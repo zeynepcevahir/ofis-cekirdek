@@ -1,12 +1,84 @@
 {
   "_aciklama": "Uydurma örnek kitaplık eşlemesi. Künye ornek/site/yayinlar.bib'den gelir; burada raf, bölüm, kısa ad ve puanlama karşılığı (uak alanı) tutulur. Gerçeğini Ofis klasöründe kitaplik.json olarak yazın.",
   "raflar": [
-    { "id": "kitaplar", "ad": "Kitaplar", "bolumler": [{ "id": "tez", "ad": "Tezden üretilenler" }, { "id": "telif", "ad": "Özgün" }] },
-    { "id": "makaleler", "ad": "Makaleler" }
+    {
+      "id": "kitaplar",
+      "ad": "Kitaplar",
+      "bolumler": [
+        {
+          "id": "tez",
+          "ad": "Tezden üretilenler"
+        },
+        {
+          "id": "telif",
+          "ad": "Özgün"
+        }
+      ]
+    },
+    {
+      "id": "makaleler",
+      "ad": "Makaleler"
+    }
   ],
   "yayinlar": {
-    "ornek2020kitap": { "raf": "kitaplar", "bolum": "tez", "kisaAd": "Örnek Kitap", "tur": "İnceleme", "rol": "Yazar", "uak": "kitap" },
-    "ornek2022makale": { "raf": "makaleler", "kisaAd": "Örnek Makale", "uak": { "madde": "1-a", "ad": "Uluslararası hakemli dergide makale", "puan": 20 } }
+    "ornek2020kitap": {
+      "raf": "kitaplar",
+      "bolum": "tez",
+      "kisaAd": "Örnek Kitap",
+      "tur": "İnceleme",
+      "rol": "Yazar",
+      "uak": "kitap"
+    },
+    "ornek2022makale": {
+      "raf": "makaleler",
+      "kisaAd": "Örnek Makale",
+      "uak": {
+        "madde": "1-a",
+        "ad": "Uluslararası hakemli dergide makale",
+        "puan": 20
+      }
+    }
   },
-  "ortakUak": { "kitap": { "madde": "4-a", "ad": "Ulusal yayınevinde özgün kitap", "puan": 25 } }
+  "ortakUak": {
+    "kitap": {
+      "madde": "4-a",
+      "ad": "Ulusal yayınevinde özgün kitap",
+      "puan": 25
+    }
+  },
+  "uakKurallari": {
+    "_aciklama": "Puan kuralları şablonu. Değerler uydurmadır; kendi alanınızın resmî tablosundan doldurun ve sonDenetim tarihini güncel tutun. Ofis yalnız buradaki sınırları uygular; eşikleri ve zorunlu koşulları denetlemez.",
+    "kaynak": "Örnek puan tablosu (kurum, tablo adı, bağlantı)",
+    "yururluk": "2026-01-01",
+    "sonDenetim": "2026-01-01",
+    "toplantiMaddeleri": [
+      "8-a",
+      "8-b"
+    ],
+    "doktoraSonrasiEsik": 90,
+    "doktoraSonrasiHaricMadde": "3",
+    "sinirlar": [
+      {
+        "ad": "Madde 8 toplamı",
+        "onEk": "8",
+        "enCok": 10
+      },
+      {
+        "ad": "4-c ve 4-d birlikte",
+        "maddeler": [
+          "4-c",
+          "4-d"
+        ],
+        "enCok": 30
+      }
+    ],
+    "kosullu": {
+      "8-b": "Örnek koşul: düzenleme kurulunun niteliği"
+    },
+    "maddeAdlari": {
+      "1": "Makale",
+      "4": "Kitap",
+      "8": "Bilimsel toplantı"
+    }
+  }
 }

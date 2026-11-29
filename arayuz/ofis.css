@@ -551,3 +551,44 @@ body.agac-tam .kok-izi, body.agac-tam .kitaplik { display: none; }
   .bolum.bos { padding: 0 6px; }
   .bolum.bos .raf-bolum-ad { max-width: 4.5em; }
 }
+
+/* Tur 4 (ikinci hakem raporu, 29.11.2026) */
+/* ÜAK özeti: kesin puan başlıkta; koşullu ve bekleyen ayrı satırda; denetlenmeyenler uyarısı her zaman görünür */
+.puan-ozeti-baslik strong { flex-basis: 100%; }
+.puan-ozeti-baslik .puan-kosullu, .puan-ozeti-baslik .puan-bekleyen { color: #7a4a00; font-weight: 600; }
+.puan-ozeti .puan-uyari { margin: 6px 0 0; font-size: 12.5px; color: #7a4a00; }
+.puan-ozeti .puan-kaynak { margin: 2px 0 0; font-size: 11px; }
+/* Sırada: ilk 5 satır, her satır en çok 2 satır; gerisi "+n daha" */
+.gunbasi .kutu.sirada-kutu li { -webkit-line-clamp: 2; }
+.sirada-fazla summary { cursor: pointer; font-size: 12px; color: var(--soluk); padding: 4px 0; }
+/* Telefon dal listesi: masaüstünde gizli (ağaç çizimi yeterli) */
+.agac-liste { display: none; }
+@media (max-width: 600px) {
+  .agac-liste { display: block; list-style: none; margin: 10px 0 0; padding: 0; border-top: 1px solid var(--duvar); }
+  .agac-liste li { border-bottom: 1px solid #eee7da; }
+  .agac-liste li.silik { opacity: .45; }
+  body.agac-tam .agac-liste { display: none; }
+  .dal-satir { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; width: 100%; min-height: 48px; padding: 8px 4px; border: 0; background: none; font: inherit; font-size: 14px; color: var(--murekkep); text-align: start; cursor: pointer; }
+  .dal-satir-ad { font-weight: 600; overflow-wrap: anywhere; }
+  .dal-satir-evre { font-size: 12.5px; color: var(--soluk); align-self: center; }
+  .dal-satir-tarih { grid-column: 1 / -1; font-size: 12.5px; color: #3d5a74; }
+  .dal-satir-tarih:empty { display: none; }
+  .dal-satir-tarih.yakin { font-weight: 700; color: #2f5f86; }
+  .dal-satir:active, .dal-satir:hover { background: rgba(0,0,0,.04); }
+
+  /* Dokunma hedefleri en az 44×44 px (WCAG 2.5.5) */
+  .karsi .satir-ac, button.oda-ac { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; padding: 0 4px; }
+  .karsi li { white-space: normal; padding: 0; }
+  .gunbasi li.soru .eylem button, button.ertele, button.gordum, .devir-yeniden { min-height: 44px; min-width: 44px; padding: 6px 10px; }
+  .gunbasi li[data-id] { min-height: 44px; padding-block: 12px; }
+  .belki-liste summary, .sirada-fazla summary, .devir-notlari summary, .puan-ozeti summary, .biten-isler summary { min-height: 44px; display: flex; align-items: center; gap: 6px; }
+  .lejant button, .arac .eylemler button, .arac .eylemler select, #ara, .odak-dugme, .agac-geri, .proje-agac-dugme, .dal-odak-dugme, .kok-izi { min-height: 44px; }
+  .lejant button, .arac .eylemler button { min-width: 44px; }
+  .gunbasi details.bakim summary { min-height: 44px; align-items: center; }
+  .agac-yakin button, .tam-ekran { width: 44px; height: 44px; }
+  #kapat { width: 44px; height: 44px; }
+  .kitap-kapat { width: 44px; height: 44px; top: 2px; right: 2px; }
+  .sirt { min-width: 44px; }
+  .sirt.kitapcik, .sirt.dergi, .sirt.fasikul { min-height: 128px; }
+  #cekmece button.ac, #not-formu button { min-height: 44px; padding: 6px 14px; }
+}

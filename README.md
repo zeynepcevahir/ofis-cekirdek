@@ -5,7 +5,7 @@ Claude Code oturumlarını bir **ofis binası** gibi gösteren yerel pano. Claud
 - **Yerel ve neredeyse salt okunur:** yalnız `http://localhost:3737` adresinde, yalnız sizin bilgisayarınızdan açılır. Oturumları değiştirmez; istediğinizde klasör açar ya da odanın yöneticisine not düşer.
 - **Claude kotası harcamaz:** yalnız diskteki kayıtları okur.
 - **Bağımlılık yok:** Node.js 20+ yeter; `npm install` gerekmez. 3B görünüm için three.js `arayuz/vendor/` içinde gelir.
-- **Görünümler:** 2B kat planı, 3B bina, akademik ağaç (evreler: tohum → filiz → yaprak → çiçek → meyve), proje ağacı, kitaplık (yayınlar BibTeX'ten), telefon özeti.
+- **Görünümler:** 2B kat planı, 3B bina, akademik ağaç (evreler: filiz → yaprak → çiçek → meyve → olgun), proje ağacı, kitaplık (yayınlar BibTeX'ten), telefon özeti.
 - **İki bilgisayar:** Ofis klasörü OneDrive gibi eşitlenen bir yerdeyse Windows ve Mac aynı panoyu kullanır; her dosyayı tek bilgisayar yazar.
 
 ## Kurulum
@@ -15,7 +15,7 @@ En kolayı: [`KURULUM.md`](KURULUM.md) dosyasının içeriğini kendi Claude Cod
 Elle denemek için iki seçenek var:
 
 - **Git ile:** `git clone https://github.com/zeynepcevahir/ofis-cekirdek ofis` çalıştırın ve `cd ofis` ile klasöre girin.
-- **Git yoksa:** GitHub'da `https://github.com/zeynepcevahir/ofis-cekirdek` sayfasında **Code → Download ZIP** ile indirin, ZIP'i açın ve çıkan klasöre girin. Güncellemek için ZIP'i yeniden indirin.
+- **Git yoksa:** GitHub'da `https://github.com/zeynepcevahir/ofis-cekirdek` sayfasında **Code → Download ZIP** ile indirin, ZIP'i açın ve çıkan klasöre girin. Mac'te terminalde `unzip` yerine `ditto -x -k <zip> .` kullanın. Güncellemek için ZIP'i yeniden indirin.
 
 Ofis klasöründe:
 
@@ -27,7 +27,7 @@ cp -r ornek/durum durum
 node sunucu.mjs
 ```
 
-Sonra tarayıcıda `http://localhost:3737` adresini açın.
+Sonra tarayıcıda `http://localhost:3737` adresini açın. Port doluysa: `OFIS_PORT=3838 node sunucu.mjs`.
 
 ## Kaldırma
 
@@ -42,8 +42,10 @@ Adınız, hitap, masaüstü ve web sitesi yolları, kitaplıktaki puanlama başl
 Git indeksi testi için Git gerekir.
 
 ```bash
-node araclar/devir-testi.mjs
+npm test
 ```
+
+`npm` yoksa: `node araclar/devir-testi.mjs`, `node araclar/aktarim-testi.mjs` ve `node araclar/kitaplik-testi.mjs`.
 
 ## Yenilikler
 
@@ -57,4 +59,4 @@ Sürüm notları: [`YENILIKLER.md`](YENILIKLER.md). Güncellemeyi kendi Ofis'ini
 
 ## Lisans
 
-MIT. Ayrıntı: [`LICENSE`](LICENSE). three.js kendi MIT lisansıyla gelir.
+MIT. Ayrıntı: [`LICENSE`](LICENSE). three.js kendi MIT lisansıyla gelir: [`arayuz/vendor/three@0.160.0/LICENSE`](arayuz/vendor/three@0.160.0/LICENSE).

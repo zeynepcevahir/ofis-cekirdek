@@ -15,8 +15,8 @@ Sen bir akademisyenin bilgisayarına **Ofis** panosunu kuruyorsun. Ofis, Claude 
 ## 2. İki klasör: depo ve Ofis
 - **Depo** (güncellemeler için): Mac'te `~/Projeler`, Windows'ta `C:\Projeler` içinden `git clone https://github.com/zeynepcevahir/ofis-cekirdek` çalıştır.
   **Depoyu asla OneDrive/Dropbox/iCloud gibi eşitlenen bir klasöre koyma**; `.git` eşitlemeyi tıkar.
-- **Git yoksa:** GitHub'da `https://github.com/zeynepcevahir/ofis-cekirdek` sayfasından **Code → Download ZIP** ile indir, ZIP'i aç ve çıkan klasörü kullan.
-- **Ofis klasörü** (çalışan kopya, kişisel verilerle): kullanıcıya sor. Tek bilgisayar kullanıyorsa depo klasörünün kendisi de olabilir. Windows ile Mac'i birlikte kullanıyorsa OneDrive'daki bir klasör olsun (ör. `<OneDrive>/<Masaüstü>/06 Kod Projeleri/Ofis`); o zaman depodaki dosyaları (`.git` hariç) oraya kopyala.
+- **Git yoksa:** GitHub'da `https://github.com/zeynepcevahir/ofis-cekirdek` sayfasından **Code → Download ZIP** ile indir, ZIP'i aç ve çıkan klasörü kullan. Mac'te terminalden açacaksan `unzip` yerine `ditto -x -k ofis-cekirdek-main.zip .` kullan; `unzip` Türkçe karakterli dosya adlarını bozabilir. Finder'da çift tıklamak da olur.
+- **Ofis klasörü** (çalışan kopya, kişisel verilerle): kullanıcıya sor. Tek bilgisayar kullanıyorsa depo klasörünün kendisi de olabilir. O zaman `araclar/cekirdege-aktar.mjs` çalışmaz; bu betik yalnız genel sürümü yayımlayanlar içindir. Windows ile Mac'i birlikte kullanıyorsa OneDrive'daki bir klasör olsun (ör. `<OneDrive>/<Masaüstü>/06 Yazılım/Ofis`); o zaman depodaki dosyaları (`.git` hariç) oraya kopyala.
 
 ## 3. Kişisel ayarlar
 - `kisi.ornek.json` dosyasını Ofis klasöründe `kisi.json` adıyla kopyala. Kullanıcıya sor ve doldur:
@@ -25,32 +25,35 @@ Sen bir akademisyenin bilgisayarına **Ofis** panosunu kuruyorsun. Ofis, Claude 
   - `yollar.site`: kitaplık için `yayinlar.bib` (BibTeX yayın listesi) ve `images/kapak/` bulunan klasör; yoksa `ornek/site` kalsın,
   - `puanlama`: kitaplıktaki puan kutusunun başlığı ve açıklaması (ör. doçentlik puanlama tablosunun adı ve tarihi),
   - `katAdlari`, `genelOnAdlar`: kullanıcının kenar çubuğu gruplarına göre,
-  - `tarama.yasak`: soyadı, kurum alan adı gibi açık depoya asla girmemesi gereken sözcükler.
+  - `tarama.yasak`: soyadı, kurum alan adı, her bilgisayardaki kullanıcı adı gibi açık depoya asla girmemesi gereken sözcükler.
 
 ## 3a. Bir bilgisayar mı, iki bilgisayar mı?
 Kullanıcıya sor: Ofis'i yalnız bu bilgisayarda mı kullanacak, yoksa Windows ve Mac'te aynı (OneDrive'daki) Ofis klasörünü mü açacak?
 - **Yalnız bir bilgisayar** (yalnız Mac ya da yalnız Windows): `kisi.json` içine `"bilgisayarlar": "tek"` yaz. Bu bilgisayar ana bilgisayar olur: Mac'te de yöneticiye notlar doğrudan `gelen/` klasörüne yazılır, devir notu ve "öbür bilgisayar" şeridi çıkmaz.
-  Güvenlik için: aynı Ofis klasörü başka bir bilgisayarda da açılırsa ve o bilgisayar son 30 dakika içinde çalışmışsa, bu kip kendini askıya alır. Ortak dosyalara (`odalar.json`, `durum/`, `gelen/` …) yazma durur ve panoda uyarı çıkar. Böylece iki bilgisayar aynı dosyayı yazmaz.
+  Güvenlik için: aynı Ofis klasörü başka bir bilgisayarda da açılırsa ve o bilgisayar son 60 dakika içinde çalışmışsa, bu kip kendini askıya alır. Sunucu açılışta da 3 dakika bekler ve öbür bilgisayarın izi görünürse yazmaz. Ortak dosyalara (`odalar.json`, `durum/`, `gelen/` …) yazma durur ve panoda uyarı çıkar. Böylece iki bilgisayar aynı dosyayı yazmaz.
 - **İki bilgisayar** (varsayılan, `"bilgisayarlar": "iki"`): Windows ana bilgisayardır, Mac acil durum bilgisayarı. Mac'teki notlar devir notu olarak Windows'a geçer. Her dosyayı tek bilgisayar yazar.
 
 ## 4. Odalar
 - Claude masaüstü uygulamasında oturumları kenar çubuğunda **gruplara** ayırmasını öner; grup adları `NN Ad` biçiminde olsun (ör. `03 Akademik · Tez Kitabı`). Her grup bir oda, `NN` kat numarasıdır.
 - Oturum listesini al (`list_sessions` aracıyla, JSON olarak bir dosyaya yaz) ve `node araclar/eslemeyi-uret.mjs <dosya.json>` ile `odalar.json` üret. Araç yoksa önce `ornek/odalar.json`'u kopyalayıp panoyu deneyin.
+- **Claude Code'u yalnız terminalde (CLI) kullananlar:** `list_sessions` aracı ve kenar çubuğu grupları yalnız Claude masaüstü uygulamasında var. Ofis oturumları da bu uygulamanın dosyalarından okur. CLI'da `ornek/odalar.json`'u `odalar.json` olarak kopyala ve odaları elle yaz (`id` benzersiz olsun; `ad`, `kat`, `klasorler`, `durumDosyasi`). Masalar (oturumlar) görünmez; durum dosyaları, son tarihler, ağaçlar ve kitaplık çalışır.
 - `node araclar/durum-sablonlari.mjs` her oda için boş bir `durum/<oda>.md` açar. Odanın yöneticisi (başlığında 👑 olan oturum) bu dosyayı güncel tutar: `sıradaki:`, `bekleyen:`, `son tarih:`, `evre:`, `- [ ] iş`.
 
 ## 5. Çalıştır ve dene
-- Ofis klasöründe `node sunucu.mjs`, sonra `http://localhost:3737`. Sayfada bir uyarı şeridi ("Ofis'in kendisi:") varsa oku ve kullanıcıya açıkla.
-- Git kuruluysa `node araclar/devir-testi.mjs` çalıştır. Bütün testler geçmeli.
+- Ofis klasöründe `node sunucu.mjs` (ya da `npm start`), sonra `http://localhost:3737`. Sayfada bir uyarı şeridi ("Ofis'in kendisi:") varsa oku ve kullanıcıya açıkla.
+- **Port:** 3737 başka bir programdaysa sunucu "Ofis zaten açık" yazıp kapanır. O zaman başka bir port seç: Mac'te `OFIS_PORT=3838 node sunucu.mjs`, Windows PowerShell'de `$env:OFIS_PORT=3838; node sunucu.mjs`. Adres de `http://localhost:3838` olur. Açılışta başlatmada portu plist'e `EnvironmentVariables` ile yaz (şablonda örnek var). Dock betiği 3737'yi varsayar (6. adım).
+- Git kuruluysa `npm test` (ya da `araclar/` içindeki `devir-testi.mjs`, `aktarim-testi.mjs` ve `kitaplik-testi.mjs`) çalıştır. Bütün testler geçmeli.
 
 ## 6. Açılışta kendiliğinden başlasın (isteğe bağlı, kullanıcıya sor)
 - **Windows:** `shell:startup` klasörüne `araclar\arka-planda-baslat.vbs` dosyasını çalıştıran bir kısayol (`Ofis.lnk`) koy.
-- **Mac:** `araclar/mac-ofis.ornek.plist` şablonundaki `{{ETIKET}}` (ör. `ayse.ofis`; sonu `.ofis` olmalı), `{{NODE}}` (`which node`), `{{OFIS}}`, `{{EV}}` alanlarını doldurup `~/Library/LaunchAgents/<ETIKET>.plist` olarak kaydet; `launchctl bootstrap gui/$(id -u) <dosya>` ile yükle. Yenilemek: `launchctl kickstart -k gui/$(id -u)/<ETIKET>`.
+- **Mac:** `araclar/mac-ofis.ornek.plist` şablonundaki `{{ETIKET}}` (ör. `ayse.ofis`; sonu `.ofis` olmalı), `{{NODE}}` (`which node`), `{{OFIS}}`, `{{EV}}` alanlarını doldurup `~/Library/LaunchAgents/<ETIKET>.plist` olarak kaydet; `launchctl bootstrap gui/$(id -u) <dosya>` ile yükle. Yenilemek: `launchctl kickstart -k gui/$(id -u)/<ETIKET>`. Günlük: `~/Library/Logs/Ofis.log`.
+- **Mac Dock simgesi:** `araclar/mac-dock-ofis.sh`, sunucu kapalıysa `~/Library/LaunchAgents/*.ofis.plist` işini yeniden başlatır. Sonra Ofis'i Google Chrome'da ayrı bir uygulama penceresi olarak açar; pencere zaten açıksa öne getirir. Varsayımları: Google Chrome kurulu, port 3737, etiket `.ofis` ile biter. Başka tarayıcı ya da port için betikteki `URL` satırını ve `Google Chrome` adlarını değiştir. Dock'a koymak için Automator'da yeni bir **Uygulama** aç, **Kabuk Betiği Çalıştır** adımına `/bin/zsh "<Ofis>/araclar/mac-dock-ofis.sh"` yaz, `Ofis.app` adıyla kaydet. Bilgi Al penceresinde simgeyi `araclar/ofis.icns` ile değiştir ve uygulamayı Dock'a sürükle.
 
 ## 7. Güncellemeler
 - Depoda `git pull` çalıştır. ZIP ile kurduysan güncel ZIP'i yeniden indirip aç. `YENILIKLER.md`'yi oku, yeni sürümün notlarını kullanıcıya özetle ve onay alınca değişen dosyaları Ofis klasörüne uygula. `kisi.json`, `odalar.json`, `durum/`, `gelen/`, `veri/` gibi kişisel dosyalara dokunma.
 
 ## Kaldırma
-- **Mac:** Açılışta başlatma kurulduysa `launchctl bootout gui/$(id -u)/<ETIKET>` ile sunucuyu durdur ve `~/Library/LaunchAgents/<ETIKET>.plist` dosyasını sil. Elle başlattıysan çalıştığı terminalde Ctrl+C ile durdur. Ofis simgesi varsa Dock'tan kaldır, bunun için oluşturulmuş `.app` varsa sil.
+- **Mac:** Açılışta başlatma kurulduysa `launchctl bootout gui/$(id -u)/<ETIKET>` ile sunucuyu durdur ve `~/Library/LaunchAgents/<ETIKET>.plist` dosyasını sil. Elle başlattıysan çalıştığı terminalde Ctrl+C ile durdur. Ofis simgesi varsa Dock'tan kaldır, bunun için oluşturulmuş `.app` varsa sil. Mac'e özgü yerel dosyaları da sil: `~/Library/Application Support/Ofis` (bu bilgisayarın ayarları, yerel kayıtlar) ve `~/Library/Logs/Ofis.log`.
 - **Windows:** `shell:startup` klasöründeki `Ofis.lnk` dosyasını ve varsa görev çubuğu kısayolunu kaldır. Görev Yöneticisi'nin **Komut satırı** sütununda `sunucu.mjs` çalıştıran `node.exe` sürecini bul. Yalnız o süreci Görev Yöneticisi'nden ya da PowerShell'de `Stop-Process -Id <PID>` ile durdur.
 - Kişisel veriler (`kisi.json`, `odalar.json`, `durum/` …) Ofis klasöründe. Silmeden önce kullanıcıya yedek isteyip istemediğini sor. Son olarak kullanıcının onayıyla depo ve Ofis klasörlerini sil.
 

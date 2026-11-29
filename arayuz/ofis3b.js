@@ -131,7 +131,7 @@ function katZemini(k) {
   return katZeminOnbellek.get(renk0);
 }
 // Kısa ad: odalar.json'da elle verilen "kisaAd"; yoksa "·" sonrasındaki son parça, virgülden öncesi, en çok 2 kelime.
-// Ör. "Akademik · Şiir Algısı, Yöntem Notları…" → "Şiir Algısı"; "Kod Projeleri · Sözlük" → "Sözlük".
+// Ör. "Akademik · Şiir Algısı, Yöntem Notları…" → "Şiir Algısı"; "Yazılım · Sözlük" → "Sözlük".
 function kisaAd(o) {
   if (o.kisaAd) return o.kisaAd;
   const son = o.ad.split(/\s*·\s*/).at(-1).split(',')[0].trim();

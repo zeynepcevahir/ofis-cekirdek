@@ -8,6 +8,10 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const KAYNAK = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const GECICI = fs.mkdtempSync(path.join(os.tmpdir(), 'ofis-devir-'));
+// Test yarıda kesilse de (hata, Ctrl+C) geçici klasör silinsin.
+const temizle = () => { try { fs.rmSync(GECICI, { recursive: true, force: true }); } catch {} };
+process.on('exit', temizle);
+for (const sinyal of ['SIGINT', 'SIGTERM']) process.on(sinyal, () => { temizle(); process.exit(130); });
 const KOK = path.join(GECICI, 'Ofis');
 fs.mkdirSync(KOK);
 for (const f of ['makine.mjs', 'devir.mjs', 'topla.mjs', 'bellek.mjs', 'kisi.mjs']) fs.copyFileSync(path.join(KAYNAK, f), path.join(KOK, f));
@@ -568,7 +572,7 @@ t('hatalı wrap_up sonucu turu kapatmaz', !tb([A([{ type: 'tool_use', id: 'w9', 
 // Bilgisayar kipi testleri, sunucunun gerçek istek işleyicisini geçici kopyada çalıştırır.
 const yeniNot = 'Bilgisayar kipi deneme notu';
 const oda = { id: 'deneme', ad: 'Deneme', kat: '03', klasorler: [], oturumlar: [], durumDosyasi: 'durum/deneme.md' };
-function panodaNot(kip, makine, { nabizYasi = kip === 'tek' && !makine ? null : 0, platform = 'darwin', agacDenemesi = false, nabziEskit = false, acilisBekle = 0, kendiNabizYasi = null } = {}) {
+function panodaNot(kip, makine, { nabizYasi = kip === 'tek' && !makine ? null : 0, platform = 'darwin', agacDenemesi = false, nabziEskit = false, acilisBekle = 0, kendiNabizYasi = null, karsiEk = {} } = {}) {
   const kok = fs.mkdtempSync(path.join(GECICI, `${kip}-`));
   const ev = path.join(kok, 'ev'), paylasim = path.join(kok, 'paylasim');
   const yerelMakine = makine ?? (platform === 'darwin' ? 'mac' : 'windows');
@@ -583,8 +587,13 @@ function panodaNot(kip, makine, { nabizYasi = kip === 'tek' && !makine ? null : 
   const kendiOnceki = kendiNabizYasi === null ? null : new Date(Date.now() - kendiNabizYasi * 60_000).toISOString();
   if (kendiOnceki) fs.writeFileSync(kendiDosya, JSON.stringify({ makine: yerelMakine, guncellendi: kendiOnceki, odalar: [] }));
   if (nabizYasi !== null) fs.writeFileSync(karsiDosya, JSON.stringify({
-    guncellendi: new Date(Date.now() - nabizYasi * 60_000).toISOString(), odalar: [{ id: oda.id, son: Date.now() }],
+    guncellendi: new Date(Date.now() - nabizYasi * 60_000).toISOString(), odalar: [{ id: oda.id, son: Date.now() }], ...karsiEk,
   }));
+  // Durağan dosya denemesi: arayuz/ içindeki düz dosya sunulur, dışarıya giden sembolik bağ sunulmaz.
+  fs.mkdirSync(path.join(kok, 'arayuz'));
+  fs.writeFileSync(path.join(kok, 'arayuz', 'deneme.html'), '<p>deneme</p>');
+  fs.writeFileSync(path.join(kok, 'gizli.html'), '<p>gizli</p>');
+  let bagVar = false; try { fs.symlinkSync(path.join(kok, 'gizli.html'), path.join(kok, 'arayuz', 'bag.html')); bagVar = true; } catch {} // Windows'ta izin gerekebilir
   const agac = path.join(kok, 'veri', 'agac.json');
   if (agacDenemesi) {
     fs.mkdirSync(path.dirname(agac), { recursive: true });
@@ -637,14 +646,18 @@ function panodaNot(kip, makine, { nabizYasi = kip === 'tek' && !makine ? null : 
       [geriKod] = await istek('/not-geri', { oda: ${JSON.stringify(oda.id)}, satir: cevap.satir });
     }
     const geriAlindi = fs.existsSync(gelenYolu) && !fs.readFileSync(gelenYolu, 'utf8').includes(cevap.satir);
-    console.log(JSON.stringify({ kod, cevap, evreKod, gelen, gelenVardi, geriKod, geriAlindi, asildi, aktarilan, devir: JSON.parse(veri).devir, yerel: m.YEREL }));`;
+    const [nesneKod] = await istek('/not', { oda: ${JSON.stringify(oda.id)}, metin: { x: 1 } });
+    const [htmlKod] = await istek('/deneme.html');
+    const [bagKod] = await istek('/bag.html');
+    console.log(JSON.stringify({ kod, cevap, evreKod, gelen, gelenVardi, geriKod, geriAlindi, asildi, aktarilan, devir: JSON.parse(veri).devir, yerel: m.YEREL, nesneKod, htmlKod, bagKod }));`;
   const sonuc = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', betik], { encoding: 'utf8', timeout: 15_000,
     env: { ...process.env, OFIS_KISI: undefined, OFIS_MAKINE: makine, OFIS_YEREL: undefined, OFIS_PAYLASIM: paylasim,
       OFIS_NOT_BEKLE_MS: '0', OFIS_ACILIS_BEKLE_MS: String(acilisBekle), OFIS_PORT: '3737', HOME: ev, USERPROFILE: ev } }).trim().split('\n').at(-1));
   const devirKlasoru = path.join(paylasim, 'devir', yerelMakine);
   const dosyalar = fs.existsSync(devirKlasoru) ? fs.readdirSync(devirKlasoru) : [];
   const notlar = dosyalar.map(f => JSON.parse(fs.readFileSync(path.join(devirKlasoru, f), 'utf8')));
-  return { ...sonuc, notlar, ozetYazildi: fs.existsSync(kendiDosya), kendiOnceki,
+  return { ...sonuc, notlar, ozetYazildi: fs.existsSync(kendiDosya), kendiOnceki, bagVar,
+    kendiNabizJson: fs.existsSync(kendiDosya) ? JSON.parse(fs.readFileSync(kendiDosya, 'utf8')) : null,
     kendiNabiz: fs.existsSync(kendiDosya) ? JSON.parse(fs.readFileSync(kendiDosya, 'utf8')).guncellendi : null,
     kayitliEvre: fs.existsSync(agac) ? JSON.parse(fs.readFileSync(agac, 'utf8'))[oda.id]?.evre : null,
     macYolu: sonuc.yerel === path.join(ev, 'Library', 'Application Support', 'Ofis') };
@@ -660,6 +673,9 @@ function panodaNot(kip, makine, { nabizYasi = kip === 'tek' && !makine ? null : 
   t('iki bilgisayar + Mac: evreyi ana bilgisayar yazar ve karşı bilgisayar bilgisi gelir', iki.evreKod === 409 && iki.ozetYazildi && iki.devir?.karsi?.odalar[0]?.id === oda.id);
   const ayar = panodaNot('tek', 'mac');
   t('OFIS_MAKINE=mac tek bilgisayar ayarına üstün gelir', ayar.macYolu && ayar.kod === 200 && !ayar.gelen && ayar.notlar[0]?.ozet === yeniNot);
+  t('iki bilgisayar kipi: nabızda tek kip işaretleri yok (eski düzen)', iki.kendiNabizJson && !('askida' in iki.kendiNabizJson) && !('ana' in iki.kendiNabizJson));
+  t('/not: metin metin değilse 400', tek.nesneKod === 400 && iki.nesneKod === 400);
+  t('durağan dosya: arayuz/ içindeki dosya sunulur, dışarıya giden sembolik bağ sunulmaz', tek.htmlKod === 200 && (!tek.bagVar || tek.bagKod === 404));
 }
 
 // --- Kişisel bilgi taraması (cekirdege-aktar.mjs) ---
@@ -825,7 +841,7 @@ function panodaNot(kip, makine, { nabizYasi = kip === 'tek' && !makine ? null : 
         bulgu.status === 1 && bulgu.stdout.includes('not.txt:1 · e-posta') && !bulgu.stdout.includes('yasak sözcük ·') &&
         tarama.status === 1 && aktar.status === 1 && /kisi\.json okunamadı/.test(aktar.stderr) && !fs.existsSync(hedef);
     }],
-    ['dolu hedef korunur, boş veya zorlanan hedefe aktarılır', () => {
+    ['dolu hedef her zaman korunur (zorla da), boş hedefe aktarılır', () => {
       const { kok, depo, kaynak } = kurTarama('aktarim-hedefi');
       const komut = betikKopyala(kaynak);
       dosyaYaz(kaynak, 'sunucu.mjs', '// deneme');
@@ -839,7 +855,7 @@ function panodaNot(kip, makine, { nabizYasi = kip === 'tek' && !makine ? null : 
       fs.mkdirSync(bos);
       const bosAktarim = aktar(bos);
       return durdu.status === 1 && durdu.stderr.includes('hedef bir git deposu değil ve boş değil; içeriği silinirdi') &&
-        korundu && zorlandi.status === 0 && !fs.existsSync(koru) && bosAktarim.status === 0;
+        korundu && zorlandi.status === 1 && fs.existsSync(koru) && bosAktarim.status === 0;
     }],
     ['Unicode ayırıcılar ve kısa sözcüğün harf sınırı', async () => {
       const { depo, kaynak } = kurTarama('unicode-sinir');
@@ -930,6 +946,18 @@ function panodaNot(kip, makine, { nabizYasi = kip === 'tek' && !makine ? null : 
   t('tek kip (Windows): taze Mac nabzında askı karşılıklı değil, Windows ana kalır ve gelen/ yazar', winTaze.kod === 200 &&
     winTaze.gelen.includes(yeniNot) && !winTaze.notlar.length && winTaze.devir?.uyari?.startsWith('Mac de açık') && winTaze.geriKod === 200 && winTaze.geriAlindi);
   t('tek kip (Windows): taze Mac nabzında evre ve aşıldı kaydı yazılır', winTaze.evreKod === 200 && winTaze.asildi === true);
+  t('tek kip (Windows): uyarı Windows\'un ana olduğunu söyler', /Ana bilgisayar Windows \(bu bilgisayar\)/.test(winTaze.devir?.uyari ?? ''));
+  // "İki ana" penceresi: Mac Windows'u görmüyor (nabzında ana ve askıda değil) → Windows durur, notu devir notu olur
+  const winDur = panodaNot('tek', undefined, { nabizYasi: 1, platform: 'win32', agacDenemesi: true, karsiEk: { kip: 'tek', ana: true, askida: false } });
+  t('tek kip (Windows): Mac ana ve askıda değilse Windows durur (gelen/ ve evre yazılmaz, not devir notu olur)', winDur.kod === 200 && !winDur.gelenVardi &&
+    winDur.notlar[0]?.ozet === yeniNot && winDur.notlar[0]?.tekKip === true && winDur.evreKod === 409 && winDur.asildi === false);
+  t('tek kip (Windows): durunca uyarı ve nabız bunu söyler', winDur.devir?.askida === true && /Mac de açık ve ana bilgisayar/.test(winDur.devir?.uyari ?? '') &&
+    winDur.kendiNabizJson?.askida === true && winDur.kendiNabizJson?.ana === true);
+  const winAna = panodaNot('tek', undefined, { nabizYasi: 1, platform: 'win32', karsiEk: { kip: 'tek', ana: true, askida: true } });
+  t('tek kip (Windows): Mac askıdaysa Windows ana kalır ve yazar', winAna.kod === 200 && winAna.gelen.includes(yeniNot) && !winAna.notlar.length &&
+    winAna.devir?.askida === false && winAna.kendiNabizJson?.askida === false);
+  t('tek kip (Mac): Windows açıkken nabzına askida:true yazar, uyarı Windows\'u ana gösterir', macTaze.kendiNabizJson?.askida === true &&
+    macTaze.kendiNabizJson?.ana === true && /Ana bilgisayar Windows:/.test(macTaze.devir?.uyari ?? ''));
   const eski = panodaNot('tek', undefined, { nabizYasi: 61, agacDenemesi: true });
   t('tek kip: 60 dk\'dan eski nabızda gelen/ ve aşıldı kaydı yazılır', eski.kod === 200 && eski.gelen.includes(yeniNot) &&
     !eski.notlar.length && !eski.devir?.uyari && eski.evreKod === 200 && eski.asildi === true);
@@ -1014,6 +1042,139 @@ function tekRol(platform, kod, hazirla = () => {}) {
     fs.writeFileSync(path.join(kok, 'paylasim', 'islenen', 'mac.json'), JSON.stringify({ devirler: { [notlar[1].id]: 'iptal', [notlar[2].id]: 'aktarildi' } }));
   });
   t('tek kip budama: iki islenen dosyasına göre sonuçlanmış eski notlar silinir, öbürleri kalır', sonuc.join() === [notlar[2].dosya, notlar[3].dosya].join());
+}
+
+// Y1: biçimi bozuk oturum kaydı yalnız kendisini atlatır, sayılır; çoksa sağlık şeridi uyarır. Çakışma kopyası da uyarılır.
+{
+  const K5 = path.join(GECICI, 'bozuk-oturum'); fs.mkdirSync(K5);
+  for (const f of ['makine.mjs', 'topla.mjs', 'bellek.mjs', 'kisi.mjs']) fs.copyFileSync(path.join(KAYNAK, f), path.join(K5, f));
+  fs.writeFileSync(path.join(K5, 'odalar.json'), JSON.stringify({ katlar: {}, odalar: [{ id: 'x', ad: 'X', kat: '03', klasorler: ['D:\\OneDrive - Kurum\\X'], durumDosyasi: null, oturumlar: [] }] }));
+  const lad = path.join(GECICI, 'LocalAppData5');
+  const depo = path.join(lad, 'Claude-Data', 'h', 'claude-code-sessions', 'a', 'b'); fs.mkdirSync(depo, { recursive: true });
+  const pay = path.join(GECICI, 'bozuk-paylasim'); fs.mkdirSync(pay, { recursive: true });
+  const yaz = (n, j) => fs.writeFileSync(path.join(depo, `local_00000000-0000-0000-0000-${String(n).padStart(12, '0')}.json`), typeof j === 'string' ? j : JSON.stringify(j));
+  const iyi = n => ({ sessionId: `local_00000000-0000-0000-0000-${String(n).padStart(12, '0')}`, title: `iyi ${n}`, cwd: 'D:\\OneDrive - Kurum\\X', lastActivityAt: Date.now(), createdAt: Date.now() });
+  for (let n = 1; n <= 5; n++) yaz(n, iyi(n));
+  yaz(6, { ...iyi(6), lastActivityAt: new Date().toISOString() }); // ISO metin zaman: geçerli
+  yaz(7, { ...iyi(7), title: 123 });
+  const calistir = () => JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', `const t = await import(${JSON.stringify(pathToFileURL(path.join(K5, 'topla.mjs')).href)}); const v = t.topla();
+    const s = v.odalar.flatMap(o => o.oturumlar); console.log(JSON.stringify({ n: s.length, iso: s.find(x => x.baslik === 'iyi 6')?.sonEtkinlik, sayac: v.saglik.sayac, uyarilar: v.saglik.uyarilar }));`],
+    { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, OFIS_KISI: undefined, OFIS_MAKINE: 'windows', OFIS_YEREL: path.join(GECICI, 'bozuk-yerel'), OFIS_PAYLASIM: pay, LOCALAPPDATA: lad, HOME: path.join(GECICI, 'bozuk-ev'), USERPROFILE: path.join(GECICI, 'bozuk-ev') } }).trim().split('\n').at(-1));
+  let r = null; try { r = calistir(); } catch (h) { console.error(h.message); }
+  t('bozuk oturum kaydı (title sayı): topla() düşmez, kayıt atlanır ve sayılır', r?.n === 6 && r.sayac.atlanan === 1 && r.sayac.atlananNeden?.title === 1);
+  t('oturum kaydı: ISO metin lastActivityAt sayıya çevrilir', typeof r?.iso === 'number' && Math.abs(r.iso - Date.now()) < 60_000);
+  t('tek bozuk kayıt (toplamın %20\'sinden az) sağlık uyarısı vermez', r && !r.uyarilar.some(u => u.includes('atlandı')));
+  yaz(8, { ...iyi(8), lastActivityAt: 'dün akşam' });
+  yaz(9, '{"sessionId": "local_yarım');
+  // OneDrive çakışma kopyası: "<ad>-<BİLGİSAYARADI>.json" asıl dosyanın yanında
+  const ad = String(process.env.COMPUTERNAME || os.hostname() || '').split('.')[0];
+  fs.writeFileSync(path.join(pay, 'windows.json'), '{}'); fs.writeFileSync(path.join(pay, `windows-${ad}.json`), '{}');
+  r = null; try { r = calistir(); } catch (h) { console.error(h.message); }
+  t('üç bozuk kayıt: topla() düşmez, sayaç 3, sağlık şeridi uyarır', r?.n === 6 && r.sayac.atlanan === 3 && r.uyarilar.some(u => u.includes('3 tanesi') && u.includes('atlandı')));
+  t('çakışma kopyası sağlık şeridinde gösterilir', !ad || r?.uyarilar.some(u => u.includes('çakışma kopyası') && u.includes(`windows-${ad}.json`)));
+}
+
+// Çakışma kopyası tespiti: asıl dosyanın yanındaki "-<BİLGİSAYARADI>" ve " (n)" kopyaları; benzer adlı sıradan dosyalar değil
+{
+  const A = path.join(GECICI, 'cakisma', 'paylasim'), B = path.join(GECICI, 'cakisma', 'gelen');
+  fs.mkdirSync(path.join(A, 'devir', 'mac'), { recursive: true }); fs.mkdirSync(B, { recursive: true });
+  for (const f of ['a.md', 'a-PC1.md', 'b.md', 'b (1).md', 'c-d.md', 'e (2).md', 'f-pc2.md']) fs.writeFileSync(path.join(B, f), '');
+  for (const f of ['000001-x.json', '000001-x-pc1.json']) fs.writeFileSync(path.join(A, 'devir', 'mac', f), '');
+  const r = JSON.parse(rol('windows', `console.log(JSON.stringify(m.cakismaKopyalari(${JSON.stringify([A, B])}, ['PC1']).sort()))`));
+  t('çakışma kopyaları: yalnız asıl dosyası olan bilgisayar adlı ve (n) kopyaları', r.join() === ['gelen/a-PC1.md', 'gelen/b (1).md', 'paylasim/devir/mac/000001-x-pc1.json'].join());
+}
+
+// Uyku dönüşü: iki tur arası 5 dk'dan uzunsa açılış beklemesi yeniden başlar ve nabız hemen yazılır
+{
+  const { sonuc } = tekRol('darwin', `
+    const nabizDosya = path.join(KOK, 'paylasim', 'mac.json');
+    const eskit = () => { const j = JSON.parse(fs.readFileSync(nabizDosya, 'utf8')); j.guncellendi = new Date(Date.now() - 10 * 60_000).toISOString(); fs.writeFileSync(nabizDosya, JSON.stringify(j)); return j.guncellendi; };
+    const t0 = Date.now() - 10 * 60_000;
+    const u1 = m.turNabzi(t0), u2 = m.turNabzi(t0 + 60_000), bekle1 = m.acilisBekleniyor();
+    d.devirTuru({ odalar: [] }); const eski = eskit(); d.devirTuru({ odalar: [] });
+    const yazilmadi = JSON.parse(fs.readFileSync(nabizDosya, 'utf8')).guncellendi === eski;
+    const u3 = m.turNabzi(Date.now() + 1), bekle2 = m.acilisBekleniyor();
+    d.devirTuru({ odalar: [] });
+    const tazelendi = Date.parse(JSON.parse(fs.readFileSync(nabizDosya, 'utf8')).guncellendi) > Date.parse(eski);
+    console.log(JSON.stringify({ u1, u2, bekle1, u3, bekle2, yazilmadi, tazelendi, yazamaz: !m.ortakYazabilir() }));`);
+  t('uyku: kısa aralık uyku sayılmaz', sonuc.u1 === false && sonuc.u2 === false && sonuc.bekle1 === false && sonuc.yazilmadi);
+  t('uyku: 5 dk\'dan uzun aralıkta açılış beklemesi yeniden başlar, nabız hemen yazılır', sonuc.u3 === true && sonuc.bekle2 && sonuc.yazamaz && sonuc.tazelendi);
+}
+
+// Tek kip askıdayken Mac oturumlarından devir notu çıkar; ana bilgisayar (Windows) bunu gelen/'e aktarır
+{
+  const sid = 'local_' + crypto.randomUUID(), cli = crypto.randomUUID(), cwd = '/tmp/ofis-deneme-cwd';
+  const { kok: macKok, sonuc } = tekRol('darwin', `
+    fs.writeFileSync(path.join(KOK, 'paylasim', 'windows.json'), JSON.stringify({ guncellendi: new Date().toISOString(), odalar: [] }));
+    d.devirTuru(tp.topla());
+    const klasor = path.join(KOK, 'paylasim', 'devir', 'mac');
+    const notlar = fs.existsSync(klasor) ? fs.readdirSync(klasor).map(f => JSON.parse(fs.readFileSync(path.join(klasor, f), 'utf8'))) : [];
+    console.log(JSON.stringify({ notlar, nabiz: JSON.parse(fs.readFileSync(path.join(KOK, 'paylasim', 'mac.json'), 'utf8')), uyari: d.devirDurumu()?.uyari }));`, kok => {
+    fs.writeFileSync(path.join(kok, 'odalar.json'), JSON.stringify({ katlar: {}, odalar: [{ ...oda, oturumlar: [sid] }] }));
+    const depo = path.join(kok, 'ev', 'Library', 'Application Support', 'Claude', 'claude-code-sessions', 'a', 'b'); fs.mkdirSync(depo, { recursive: true });
+    const simdi = Date.now();
+    fs.writeFileSync(path.join(depo, `${sid}.json`), JSON.stringify({ sessionId: sid, cliSessionId: cli, title: 'Mac oturumu', cwd, lastActivityAt: simdi - 28 * 60e3, createdAt: simdi - 3600e3 }));
+    const kk = path.join(kok, 'ev', '.claude', 'projects', cwd.replace(/[^A-Za-z0-9]/g, '-')); fs.mkdirSync(kk, { recursive: true });
+    const z = dk => new Date(simdi - dk * 60e3).toISOString();
+    const u = n => `0000000${n}-0000-4000-8000-000000000000`; // devir notu kimliği gerçek uuid ister
+    fs.writeFileSync(path.join(kk, `${cli}.jsonl`), [
+      { type: 'user', uuid: u(1), timestamp: z(30), origin: { kind: 'human' }, message: { content: 'tabloyu düzelt' } },
+      { type: 'assistant', uuid: u(2), timestamp: z(29), message: { content: [{ type: 'tool_use', id: 'e1', name: 'Edit', input: { file_path: '/tmp/tablo.md' } }] } },
+      { type: 'user', uuid: u(3), timestamp: z(29), message: { content: [{ type: 'tool_result', tool_use_id: 'e1', content: 'ok' }] } },
+      { type: 'assistant', uuid: u(4), timestamp: z(28), message: { content: [{ type: 'text', text: 'Tablo düzeltildi.' }] } },
+    ].map(x => JSON.stringify(x)).join('\n') + '\n');
+  });
+  const n = sonuc.notlar.find(x => x.tur === 'devir');
+  t('tek kip askıda (Mac): oturumdan devir notu çıkar (tekKip işaretli)', n?.oturum === sid && n.tekKip === true && n.istekler?.[0] === 'tabloyu düzelt');
+  t('tek kip askıda (Mac): uyarı oturum özetlerinin devir notu olarak gittiğini söyler', /oturumların özetleri devir notu/.test(sonuc.uyari ?? ''));
+  const { sonuc: w } = tekRol('win32', `
+    for (let i = 0; i < 2; i++) d.devirTuru({ odalar: [] });
+    const g = path.join(KOK, 'gelen', 'deneme.md');
+    console.log(JSON.stringify({ gelen: fs.existsSync(g) ? fs.readFileSync(g, 'utf8') : '' }));`, kok => {
+    fs.mkdirSync(path.join(kok, 'paylasim', 'devir', 'mac'), { recursive: true });
+    fs.cpSync(path.join(macKok, 'paylasim', 'devir', 'mac'), path.join(kok, 'paylasim', 'devir', 'mac'), { recursive: true });
+    fs.writeFileSync(path.join(kok, 'paylasim', 'mac.json'), JSON.stringify({ ...sonuc.nabiz, guncellendi: new Date().toISOString() }));
+  });
+  t('tek kip: askıdaki Mac\'in oturum notu ana bilgisayarda gelen/\'e bir kez aktarılır', w.gelen.split('\n').filter(l => l.includes("💻 Mac'te çalışıldı (Mac oturumu)")).length === 1);
+  const satir = (tekKip, id = 'mac:local_00000000-0000-0000-0000-000000000000:00000000-0000-0000-0000-000000000000') =>
+    rol('windows', `const j = d._test.notuDenetle(${JSON.stringify({ id, makine: 'mac', oda: 'x', tur: 'not', ozet: 'kısa not', tekKip })}); console.log(d._test.satirMetni(j))`);
+  // Devir notu başlığı: "notu" ile başlayan kelime ("notunda") başlık sayılmaz; özet kelime ortasından başlamaz
+  const ozetCikar = metin => JSON.parse(rol('mac', `const ts = d._test.taslakCikar([{ type: 'user', uuid: 'x1', origin: { kind: 'human' }, message: { content: 'özetle' } },
+    { type: 'assistant', uuid: 'x2', message: { content: [{ type: 'text', text: ${JSON.stringify(metin)} }] } }]); console.log(JSON.stringify({ ozet: ts.ozet, bilincli: ts.bilincli }))`));
+  const yanlis = ozetCikar('Bitti.\nDevir notunda bu oturumun özeti var.');
+  t('devir notu başlığı: "Devir notunda…" başlık sayılmaz, özet kelime ortasından başlamaz', !yanlis.bilincli && !/^nda/.test(yanlis.ozet ?? ''));
+  const dogru = [ozetCikar('Önce.\n**Devir notu:** Tablo bitti.'), ozetCikar('## Devir notu\nTablo bitti.'), ozetCikar('Devir notu: Tablo bitti.')];
+  t('devir notu başlığı: "Devir notu:", "**Devir notu:**", "## Devir notu" tanınır', dogru.every(x => x.bilincli && x.ozet === 'Tablo bitti.'));
+  t('tek kipte panodan not öneksiz, iki kipte "💻 Mac\'ten not" önekli', satir(true) === 'kısa not' && satir(false) === "💻 Mac'ten not: kısa not");
+}
+
+// Port doluyken: orada Ofis yoksa "port dolu" deyip 0'dan farklı kodla çıkar; Ofis varsa 0 ile çıkar
+{
+  const http = await import('node:http');
+  const { spawn } = await import('node:child_process');
+  const kok = fs.mkdtempSync(path.join(GECICI, 'port-'));
+  for (const f of ['makine.mjs', 'kisi.mjs', 'devir.mjs', 'topla.mjs', 'bellek.mjs', 'sunucu.mjs', 'vekil.mjs', 'kitaplik.mjs']) fs.copyFileSync(path.join(KAYNAK, f), path.join(kok, f));
+  fs.writeFileSync(path.join(kok, 'kisi.json'), JSON.stringify({ bilgisayarlar: 'iki' }));
+  fs.writeFileSync(path.join(kok, 'odalar.json'), JSON.stringify({ katlar: {}, odalar: [] }));
+  const dene = async yanitla => {
+    const sunucu = http.createServer(yanitla);
+    await new Promise(coz => sunucu.listen(0, '127.0.0.1', coz));
+    const port = sunucu.address().port;
+    // Sahte sunucu bu süreçte çalışır: olay döngüsü dursun diye eşzamanlı (Sync) çağrı kullanılmaz
+    const r = await new Promise(coz => {
+      const c = spawn(process.execPath, [path.join(kok, 'sunucu.mjs')], { env: { ...process.env, OFIS_KISI: undefined, OFIS_MAKINE: 'windows', OFIS_PORT: String(port),
+        OFIS_YEREL: path.join(kok, 'yerel'), OFIS_PAYLASIM: path.join(kok, 'paylasim'), LOCALAPPDATA: path.join(kok, 'lad'), HOME: path.join(kok, 'ev'), USERPROFILE: path.join(kok, 'ev') } });
+      let cikti = ''; c.stdout.on('data', p => cikti += p); c.stderr.on('data', p => cikti += p);
+      const sure = setTimeout(() => c.kill(), 20_000);
+      c.on('exit', kod => { clearTimeout(sure); coz({ kod, cikti }); });
+    });
+    sunucu.close();
+    return r;
+  };
+  const yabanci = await dene((_, y) => { y.writeHead(200, { 'content-type': 'text/html' }); y.end('<p>başka program</p>'); });
+  t('port dolu, Ofis değil: 0\'dan farklı kod, iletide "port dolu" ve OFIS_PORT', yabanci.kod !== 0 && /dolu/.test(yabanci.cikti) && /OFIS_PORT/.test(yabanci.cikti));
+  const ofis = await dene((_, y) => { y.writeHead(200, { 'content-type': 'application/json' }); y.end(JSON.stringify({ olusturuldu: new Date().toISOString(), odalar: [] })); });
+  t('port dolu, Ofis zaten açık: 0 ile çıkar', ofis.kod === 0 && /zaten açık/.test(ofis.cikti));
 }
 
 console.log(`\n${gecti} geçti, ${kaldi} kaldı`);

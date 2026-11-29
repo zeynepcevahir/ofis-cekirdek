@@ -13,6 +13,7 @@
 //   node araclar/cekirdege-aktar.mjs --commit "mesaj"    → aktarım başarılıysa commit
 //   node araclar/cekirdege-aktar.mjs --tara <klasör>     → çalışma klasörünü tara
 //   node araclar/cekirdege-aktar.mjs --indeks <depo>     → commit'e girecek içeriği tara (pre-commit kancası)
+//   node araclar/cekirdege-aktar.mjs --ileti <depo> <dosya> → commit iletisini tara (commit-msg kancası)
 //
 // Yasak sözcükler depoya YAZILMAZ: her çalışmada Ofis'teki kisi.json (ad, hitap, tarama.yasak) ve odalar.json
 // (oda ve kat adları), yayın başlıkları ve bu bilgisayarın kullanıcı adından üretilir.
@@ -32,7 +33,7 @@ const IZIN = [
   'arayuz/index.html', 'arayuz/ofis.js', 'arayuz/ofis3b.js', 'arayuz/agac.js', 'arayuz/kitaplik.js', 'arayuz/ofis.css', 'arayuz/ofis.ico',
   'arayuz/vendor/',
   'telefon/index.html',
-  'araclar/cekirdege-aktar.mjs', 'araclar/devir-testi.mjs', 'araclar/eslemeyi-uret.mjs', 'araclar/durum-sablonlari.mjs',
+  'araclar/cekirdege-aktar.mjs', 'araclar/devir-testi.mjs', 'araclar/aktarim-testi.mjs', 'araclar/kitaplik-testi.mjs', 'araclar/eslemeyi-uret.mjs', 'araclar/durum-sablonlari.mjs',
   'araclar/telefon-verisi.mjs', 'araclar/telefon-sina.mjs', 'araclar/proje-agaci-svg.mjs', 'araclar/vekil-onerisi.mjs',
   'araclar/vekil-talimati.md', 'araclar/bildirim.ps1', 'araclar/claude-one-getir.ps1', 'araclar/arka-planda-baslat.vbs',
   'araclar/mac-dock-ofis.sh', 'araclar/ofis.icns',
@@ -42,10 +43,23 @@ const CEKIRDEK = 'cekirdek/'; // yalnız depoya giden dosyalar (README, KURULUM,
 const ICERIK_TARANMAZ = p => /\.(ico|icns|png|jpe?g|gif|webp)$/i.test(p) || p.startsWith('arayuz/vendor/');
 
 // --- Yasak sözcükler ve kalıplar ------------------------------------------------------------------------
-const katla = s => s.normalize('NFD').replace(/\p{M}/gu, '').replace(/ı/g, 'i').toLowerCase().replace(/[\p{Pd}\p{Zs}\s_.]+/gu, ' ');
+// Sıfır genişlikli ve biçim karakterleri (U+200B, U+00AD, U+FEFF …) sözcüğü bölüp taramayı atlatmasın.
+const GORUNMEZ = /\p{Cf}/gu;
+// NFKD tam genişlikli harfleri ve bağlı harfleri de sadeleştirir.
+const katla = s => s.replace(GORUNMEZ, '').normalize('NFKD').replace(/\p{M}/gu, '').replace(/ı/g, 'i').toLowerCase().replace(/[\p{Pd}\p{Zs}\s_.]+/gu, ' ');
 const jsonOku = d => { try { return JSON.parse(fs.readFileSync(d, 'utf8').replace(/^\uFEFF/, '')); } catch { return null; } };
 const kisiOku = kaynak => kaynak ? jsonOku(path.join(kaynak, 'kisi.json')) : null;
 const kisiGecerli = kisi => kisi && typeof kisi === 'object' && !Array.isArray(kisi);
+// JSON/JS/HTML kaçışlarını çöz: "C:\\Users\\ad", "\/home\/ad", "\u0040", "&#64;" gibi yazımlar da yakalansın.
+const VARLIKLAR = { commat: '@', period: '.', sol: '/', bsol: '\\', shy: '', nbsp: ' ', zwsp: '', amp: '&' };
+const kacisCoz = s => s.replace(/%(40|2[eEfF]|5[cC])/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
+  .replace(/&([a-z]+);/gi, (m, ad) => VARLIKLAR[ad.toLowerCase()] ?? m)
+  .replace(/\\u\{([0-9a-fA-F]{1,6})\}|\\u([0-9a-fA-F]{4})|\\x([0-9a-fA-F]{2})|&#x([0-9a-fA-F]{1,6});|&#(\d{1,7});|\\([\\/"'`])/g,
+  (m, a, b, c, d, e, f) => {
+    if (f) return f;
+    const n = e ? Number(e) : parseInt(a ?? b ?? c ?? d, 16);
+    return n <= 0x10FFFF ? String.fromCodePoint(n) : m;
+  });
 const BIB_UYARISI = 'Uyarı: Bib dosyası okunamadı veya ayrıştırılamadı.';
 
 async function yasakListesi(kaynak, kisi = kisiOku(kaynak)) {
@@ -61,6 +75,13 @@ async function yasakListesi(kaynak, kisi = kisiOku(kaynak)) {
     const bitisik = n.replace(/ /g, '');
     if (bitisik !== n && !serbest.has(bitisik)) s.add(bitisik);
   };
+  // Yollardan çıkan kullanıcı adları kısa ve parçalı olabilir ("ab-cd"): yalnız sözcük sınırında aranır.
+  const sinirli = new Set();
+  const ekleSinirli = x => {
+    const n = katla(String(x ?? '')).trim();
+    if (GENEL_KULLANICI.test(n)) return;
+    for (const w of new Set([n, n.replace(/ /g, '')])) if (w.length >= 3 && !serbest.has(w) && !s.has(w)) { s.add(w); sinirli.add(w); }
+  };
   for (const x of [kisi?.ad, kisi?.hitap, ...yasak]) if (x) ekle(x);
   const kullanici = os.userInfo().username; if (kullanici) ekle(kullanici);
   for (const o of odalar?.odalar ?? []) {
@@ -71,6 +92,13 @@ async function yasakListesi(kaynak, kisi = kisiOku(kaynak)) {
     }
   }
   for (const k of Object.values(odalar?.katlar ?? {})) ekle(k);
+  // Oda klasörlerinin yollarından kullanıcı ve OneDrive hesap adları (öbür bilgisayarınkiler de).
+  for (const o of odalar?.odalar ?? []) {
+    for (const k of Array.isArray(o?.klasorler) ? o.klasorler : []) {
+      for (const m of String(k).matchAll(/[\\/](?:Users|home)[\\/]([^\\/]+)/gi)) ekleSinirli(m[1]);
+      for (const m of String(k).matchAll(/OneDrive(?: - |-)([^\\/]+)/g)) if (!/^(personal|kisisel|kişisel)$/i.test(m[1].trim())) ekle(m[1]);
+    }
+  }
   const { bib, site } = kisi?.yollar ?? {};
   const bibYolu = typeof bib === 'string' ? bib.trim() : '';
   const siteYolu = typeof site === 'string' ? site.trim() : '';
@@ -105,7 +133,7 @@ async function yasakListesi(kaynak, kisi = kisiOku(kaynak)) {
   const depoAdresi = typeof adres === 'string' && adres.trim()
     ? new RegExp(`(?<![\\p{L}\\p{N}_.-])${adres.trim().replace(/[.*+?^\x24{}()|[\]\\]/g, '\\$&')}(?:\\.git)?/?(?=$|[\\s)>\\]"'\x60*]|[.,:;!?](?=\\s|$))`, 'gu')
     : null;
-  return { sozcukler: [...s].sort((a, b) => b.length - a.length), depoAdresi, kisiVar: !!kisi, odalarVar: !!odalar };
+  return { sozcukler: [...s].sort((a, b) => b.length - a.length), sinirli, depoAdresi, kisiVar: !!kisi, odalarVar: !!odalar };
 }
 
 // MIT lisansının telif satırında sahibin adı bilerek yazılıdır. Ad başka hiçbir dosyada geçmemeli.
@@ -120,10 +148,20 @@ function telefonSerbest([telefon]) {
   if (!telefon.startsWith('+')) return /^0+$/.test(haneler);
   return /^[1-9]\d{0,2}0{7,}$/.test(haneler);
 }
+// Herkeste bulunan ya da örnek kullanıcı klasörleri
+const GENEL_KULLANICI = /^(kisi|kullanici|user|users|ad|shared|public|default|default user|all users|administrator|admin|runner)$/i;
+const AC = String.raw`\s*[\[({<]\s*`, KAP = String.raw`\s*[\])}>]\s*`;
 const KALIPLAR = [
   ['e-posta', /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, ([m]) => /@(example\.(com|org)|ornek\.(com|org)|users\.noreply\.github\.com)$/i.test(m) || /^noreply@anthropic\.com$/i.test(m)],
-  ['kullanıcı yolu', /\/Users\/[^/\s'"`]+|[A-Za-z]:\\Users\\[^\\\s'"`]+/g, ([m]) => /\/Users\/(kisi|kullanici|<[^>]*>)$|\\Users\\(kisi|kullanici)$/i.test(m)],
-  ['OneDrive hesabı', /OneDrive( - |-)[^\\/\s'"`…<]{2,}/g, ([m]) => /OneDrive( - |-)(Kurum|KurumAd|Personal|<)/i.test(m) || /OneDrive-…/.test(m)],
+  // "ad [at] example [dot] com", "ad(at)example.com", "ad at example dot com" (son parça 2-3 harfli alan uzantısı olmalı).
+  ['e-posta (gizlenmiş)', new RegExp(String.raw`[\w.%+-]+${AC}(?:at|@)${KAP}[\w-]+(?:(?:${AC}(?:dot|nokta)${KAP}|\.)[\w-]+)+`
+    + String.raw`|\b[\w.%+-]+\s+at\s+[\w-]+(?:\s+dot\s+[\w-]+)*\s+dot\s+[A-Za-z]{2,3}\b`, 'gi'),
+    ([m]) => /example|ornek|örnek|invalid|noreply/i.test(m.split(/@|\bat\b/i).pop())],
+  // Ad, düzenli ifade ve biçim işaretlerinde biter: "(/Users/ad)" yakalanır, "\/Users\/[^/]+" gibi kaynak kod yakalanmaz.
+  // Unix yolu yolun başında olmalı: "/api/users/1" ya da "site.com/home/x" gibi adresler yol sayılmaz.
+  ['kullanıcı yolu', /(?<![\w.~%-])\/(?:Users|users|home)\/[^/\\\s'"`()[\]{}*+?|$^<>,;:]+/g, ([m]) => GENEL_KULLANICI.test(m.replace(/^.*[\\/]/, ''))],
+  ['kullanıcı yolu', /[A-Za-z]:[\\/]+Users[\\/]+[^\\/\s'"`()[\]{}*+?|$^<>,;:]+/gi, ([m]) => GENEL_KULLANICI.test(m.replace(/^.*[\\/]/, ''))],
+  ['OneDrive hesabı', /OneDrive( - |-)[^\\/\s'"`…<]{2,}/g, ([m]) => /OneDrive( - |-)(Kurum|KurumAd|Personal|<|…|\.\.\.)/i.test(m)],
   ['oturum/oda kimliği', /\b(local_|cg-)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, ([m]) => /^(local_|cg-)?0{8}-0{4}-0{4}-0{4}-/i.test(m) || GENEL_GUID.has(m.toLowerCase())],
   ['telefon', /(?<![\p{L}\p{N}_+.-])(?:\+90(?:[ \t.()-]*\d){10}|\+(?!90)[1-9](?:[ \t.()-]*\d){7,14}|(?:0[ \t.-]*(?:\(\d{3}\)|\d{3})|\(0[ \t.-]*\d{3}\))[ \t.-]*\d{3}[ \t.-]*\d{2}[ \t.-]*\d{2})(?![\p{L}\p{N}_]|[.-]\d)/gu, telefonSerbest],
   ['OpenAI/Anthropic anahtarı', /\bsk-([A-Za-z0-9_-]{20,})/g, ([, d]) => ornekDeger(d.replace(/^(?:ant-(?:(?:api|admin)\d+-)?|proj-|svcacct-)/, ''))],
@@ -152,30 +190,49 @@ export async function tara(kok, kaynak) {
   return klasoruTara(kok, await yasakListesi(kaynak));
 }
 
-function klasoruTara(kok, { sozcukler, depoAdresi, kisiVar, odalarVar }) {
+// Bir metni (satır ya da dosya adı) yasak sözcüklere ve kalıplara karşı tarar; bulguları biriktirir.
+function tarayici({ sozcukler, sinirli = new Set(), depoAdresi }) {
   const bulgular = [];
-  const sozcukAra = (metin, yer) => {
+  const sozcukAra = (metin, yer, ekle) => {
     const n = katla(metin);
     for (const w of sozcukler) {
       let i = n.indexOf(w);
       while (i >= 0) {
         // Kısa sözcükleri komşu harfler sınırlar; rakamlar engellemez.
         const once = n.slice(Math.max(0, i - 2), i), sonra = n.slice(i + w.length, i + w.length + 2);
-        if (w.length > 4 || (!/\p{L}$/u.test(once) && !/^\p{L}/u.test(sonra))) { bulgular.push({ yer, tur: 'yasak sözcük', eslesen: w }); break; }
+        if ((w.length > 4 && !sinirli.has(w)) || (!/\p{L}$/u.test(once) && !/^\p{L}/u.test(sonra))) { ekle({ yer, tur: 'yasak sözcük', eslesen: w }); break; }
         i = n.indexOf(w, i + 1);
       }
     }
   };
-  const kalipAra = (metin, yer) => {
-    const n = metin.normalize('NFC');
+  const kalipAra = (metin, yer, ekle) => {
+    const n = metin.replace(GORUNMEZ, '').normalize('NFKC');
     for (const [tur, re, serbest] of KALIPLAR) {
-      for (const m of n.matchAll(re)) if (!serbest(m)) bulgular.push({ yer, tur, eslesen: m.groups?.deger ?? m[0] });
+      for (const m of n.matchAll(re)) if (!serbest(m)) ekle({ yer, tur, eslesen: m.groups?.deger ?? m[0] });
     }
   };
+  // Metin önce olduğu gibi, sonra kaçışları çözülmüş hâliyle taranır; ikinci geçiş yalnız yeni bulguları ekler.
+  const ara = (metin, yer, sozcukMuaf = false) => {
+    const ilk = [], anahtar = b => `${b.tur}\0${b.eslesen}`;
+    const gec = (m, ekle) => {
+      if (!sozcukMuaf) sozcukAra(depoAdresi ? m.replace(depoAdresi, '\0') : m, yer, ekle);
+      kalipAra(m, yer, ekle);
+    };
+    gec(metin, b => { ilk.push(b); bulgular.push(b); });
+    const cozuk = kacisCoz(metin);
+    if (cozuk !== metin) {
+      const gorulen = new Set(ilk.map(anahtar));
+      gec(cozuk, b => { if (!gorulen.has(anahtar(b))) { gorulen.add(anahtar(b)); bulgular.push(b); } });
+    }
+  };
+  return { bulgular, ara };
+}
+
+function klasoruTara(kok, liste) {
+  const { sozcukler, kisiVar, odalarVar } = liste;
+  const { bulgular, ara } = tarayici(liste);
   for (const p of dosyalar(kok)) {
-    const adYeri = `${p} (dosya adı)`;
-    sozcukAra(p, adYeri);
-    kalipAra(p, adYeri);
+    ara(p, `${p} (dosya adı)`);
     if (ICERIK_TARANMAZ(p)) continue;
     const dosya = path.join(kok, p);
     const icerik = fs.lstatSync(dosya).isSymbolicLink() ? fs.readlinkSync(dosya, 'utf8') : fs.readFileSync(dosya, 'utf8');
@@ -183,11 +240,7 @@ function klasoruTara(kok, { sozcukler, depoAdresi, kisiVar, odalarVar }) {
     const muafSatir = p === TELIF_ISTISNASI.yol
       ? satirlar.findIndex(satir => TELIF_ISTISNASI.kalip.test(satir))
       : -1;
-    satirlar.forEach((satir, i) => {
-      const yer = `${p}:${i + 1}`;
-      if (i !== muafSatir) sozcukAra(depoAdresi ? satir.replace(depoAdresi, '\0') : satir, yer);
-      kalipAra(satir, yer);
-    });
+    satirlar.forEach((satir, i) => ara(satir, `${p}:${i + 1}`, i === muafSatir));
   }
   return { bulgular, sozcukSayisi: sozcukler.length, kisiVar, odalarVar };
 }
@@ -219,8 +272,8 @@ function izinlileriKopyala(hazirlik) {
   const kopya = (kaynak, goreli) => { const h = path.join(hazirlik, goreli); fs.mkdirSync(path.dirname(h), { recursive: true }); fs.copyFileSync(kaynak, h); liste.push(goreli); };
   for (const g of IZIN) {
     const k = path.join(BURASI, g);
-    if (g.endsWith('/')) { for (const p of dosyalar(k, true)) kopya(path.join(k, p), path.join(g, p)); continue; }
     if (!fs.existsSync(k)) { console.error(`Uyarı: izin listesindeki ${g} yok, atlandı.`); continue; }
+    if (g.endsWith('/')) { for (const p of dosyalar(k, true)) kopya(path.join(k, p), path.join(g, p)); continue; }
     kopya(k, g);
   }
   const ck = path.join(BURASI, CEKIRDEK);
@@ -228,19 +281,50 @@ function izinlileriKopyala(hazirlik) {
   return liste;
 }
 
+// Hedefte bunlardan biri varsa orası bir Ofis klasörüdür; aktarım (--zorla ile de) onları silmez.
+const KISISEL_IZLER = ['kisi.json', 'odalar.json', 'kitaplik.json', 'ayarlar.json', 'durum', 'gelen', 'veri', 'agac', 'paylasim', 'notlar'];
+const ZARARSIZ = /(^|\/)(\.DS_Store|Thumbs\.db|desktop\.ini)\/?$/i;
+// Var olmayan yolun da gerçek yolu: var olan en yakın üst klasörün gerçek yolu + kalan parçalar.
+function gercekYol(p) {
+  let d = path.resolve(p); const ek = [];
+  while (!fs.existsSync(d)) { const u = path.dirname(d); if (u === d) break; ek.unshift(path.basename(d)); d = u; }
+  const y = path.join(fs.realpathSync.native(d), ...ek);
+  return process.platform === 'linux' ? y : y.toLowerCase();
+}
+const icinde = (ust, alt) => { const g = path.relative(ust, alt); return !g || (g !== '..' && !g.startsWith(`..${path.sep}`) && !path.isAbsolute(g)); };
+
 async function kopyala(hedef, zorla) {
+  const gHedef = gercekYol(hedef), gKaynak = gercekYol(BURASI);
+  if (icinde(gHedef, gKaynak) || icinde(gKaynak, gHedef)) {
+    console.error('hedef Ofis klasörünün kendisi ya da onunla iç içe; aktarım kişisel verileri silerdi. Hedef olarak ayrı bir depo klasörü verin.');
+    return null;
+  }
+  if (fs.existsSync(hedef) && fs.statSync(hedef).isDirectory()) {
+    const izler = KISISEL_IZLER.filter(ad => fs.existsSync(path.join(hedef, ad)));
+    if (izler.length) {
+      console.error(`hedefte kişisel veri var (${izler.join(', ')}); aktarım bunları silerdi. Hedef olarak yalnız depo klasörünü verin.`);
+      return null;
+    }
+  }
   if (onedriveIcinde(hedef)) throw new Error(`Hedef OneDrive içinde (${hedef}). Depo OneDrive dışında olmalı.`);
-  if (!zorla && fs.existsSync(hedef)) {
-    if (fs.existsSync(path.join(hedef, '.git'))) {
-      const durum = git(hedef, '--no-optional-locks', 'status', '--porcelain');
-      if (durum) {
-        console.error(durum);
-        console.error('depoda kaydedilmemiş değişiklik var; önce commit edin ya da --zorla verin');
-        return null;
-      }
-    } else if (!fs.statSync(hedef).isDirectory() || fs.readdirSync(hedef).length) {
+  if (fs.existsSync(hedef) && !fs.existsSync(path.join(hedef, '.git'))) {
+    const icerik = fs.statSync(hedef).isDirectory() ? fs.readdirSync(hedef, { withFileTypes: true }) : null;
+    // Git'siz dolu bir klasör --zorla ile de silinmez.
+    if (!icerik || icerik.length) {
       console.error('hedef bir git deposu değil ve boş değil; içeriği silinirdi');
       return null;
+    }
+  }
+  if (!zorla && fs.existsSync(hedef)) {
+    if (fs.existsSync(path.join(hedef, '.git'))) {
+      // .gitignore'daki dosyalar da silinirdi: onları da say (yalnız işletim sisteminin ıvır zıvırı hariç).
+      const durum = git(hedef, '--no-optional-locks', 'status', '--porcelain', '-z', '--ignored=matching', '--untracked-files=all')
+        .split('\0').filter(s => s && !ZARARSIZ.test(s.slice(3))).join('\n');
+      if (durum) {
+        console.error(durum);
+        console.error('depoda kaydedilmemiş değişiklik ya da .gitignore ile gizlenen dosya var (aktarım bunları silerdi); önce commit edin, taşıyın ya da --zorla verin');
+        return null;
+      }
     }
   }
   const kisi = kisiOku(BURASI);
@@ -274,17 +358,42 @@ async function kopyala(hedef, zorla) {
 
 function gitHam(hedef, ...a) { return execFileSync('git', ['-C', hedef, ...a], { maxBuffer: 128 * 1024 * 1024 }); }
 function git(hedef, ...a) { return gitHam(hedef, ...a).toString('utf8').trimEnd(); }
-async function indeksTara(depo, kaynak) {
+// Kanca taramaları için kaynak (Ofis klasörü) zorunlu. OFIS_TARAMA_KISISIZ=1 yalnız geçici klasördeki
+// deneme depolarında (testler) geçer; gerçek bir depoda taramayı atlatmaz.
+function kancaKisisi(depo, kaynak) {
   const kisi = kisiOku(kaynak);
-  const kisiVar = kisiGecerli(kisi);
-  if (!kisiVar) {
-    const ileti = 'Tarama kaynağı yok veya kisi.json okunamadı. .git/ofis-kaynak dosyasına Ofis klasörünüzün tam yolunu yazın.';
-    if (process.env.OFIS_TARAMA_KISISIZ !== '1') {
-      console.error(`Hata: ${ileti}`);
-      return null;
-    }
-    console.error(`Uyarı: ${ileti} Genel kalıplarla devam ediliyor.`);
+  if (kisiGecerli(kisi)) return { kisi };
+  const ileti = 'Tarama kaynağı yok veya kisi.json okunamadı. .git/ofis-kaynak dosyasına Ofis klasörünüzün tam yolunu yazın.';
+  if (process.env.OFIS_TARAMA_KISISIZ === '1') {
+    if (geciciDepoMu(depo)) { console.error(`Uyarı: ${ileti} Genel kalıplarla devam ediliyor.`); return { kisi: null }; }
+    console.error('Hata: OFIS_TARAMA_KISISIZ yalnız geçici klasördeki deneme depolarında geçerlidir.');
   }
+  console.error(`Hata: ${ileti}`);
+  return null;
+}
+function geciciDepoMu(depo) {
+  // Testler depolarını os.tmpdir()/ofis-*/ altında kurar. TMPDIR değiştirilebildiği için ad koşulu da aranır.
+  try { const g = path.relative(gercekYol(os.tmpdir()), gercekYol(depo)); return icinde(gercekYol(os.tmpdir()), gercekYol(depo)) && /^ofis-/i.test(g.split(path.sep)[0]) && g.includes(path.sep); } catch { return false; }
+}
+const BOS_LISTE = { sozcukler: [], depoAdresi: null, kisiVar: false, odalarVar: false };
+
+async function iletiTara(depo, metin, kaynak, makasKes = true) {
+  const k = kancaKisisi(depo, kaynak);
+  if (!k) return null;
+  // "git commit -v" iletisinde makastan sonrası staged farktır (pre-commit kancası onu tarar). Yalnız ardından
+  // gerçekten bir fark geliyorsa kesilir: "-m" ile yazılan sahte bir makas satırı taramayı atlatamaz.
+  const makas = /^# -+ >8 -+\r?\n(?:#.*\r?\n)*diff --git /m.exec(metin);
+  if (makasKes && makas) metin = metin.slice(0, makas.index);
+  const liste = k.kisi ? await yasakListesi(kaynak, k.kisi) : BOS_LISTE;
+  const { bulgular, ara } = tarayici(liste);
+  metin.split(/\r?\n/).forEach((satir, i) => ara(satir, `commit iletisi:${i + 1}`));
+  return { bulgular, sozcukSayisi: liste.sozcukler.length, kisiVar: liste.kisiVar, odalarVar: liste.odalarVar };
+}
+
+async function indeksTara(depo, kaynak) {
+  const k = kancaKisisi(depo, kaynak);
+  if (!k) return null;
+  const { kisi } = k, kisiVar = !!kisi;
 
   const hazirlik = fs.mkdtempSync(path.join(geciciKokYolu(), 'ofis-indeks-'));
   try {
@@ -301,7 +410,7 @@ async function indeksTara(depo, kaynak) {
       fs.mkdirSync(path.dirname(dosya), { recursive: true });
       fs.writeFileSync(dosya, icerik, { flag: 'wx' });
     }
-    const liste = kisiVar ? await yasakListesi(kaynak, kisi) : { sozcukler: [], depoAdresi: null, kisiVar: false, odalarVar: false };
+    const liste = kisiVar ? await yasakListesi(kaynak, kisi) : BOS_LISTE;
     return klasoruTara(hazirlik, liste);
   } finally {
     fs.rmSync(hazirlik, { recursive: true, force: true });
@@ -319,6 +428,16 @@ function depoHazirla(hedef) {
 
 // --- Ana akış ------------------------------------------------------------------------------------------
 if (process.argv[1] && fs.existsSync(process.argv[1]) && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) {
+  const kaynakOku = d => { try { return fs.readFileSync(path.join(d, '.git', 'ofis-kaynak'), 'utf8').trim(); } catch { return null; } };
+  const i = process.argv.indexOf('--ileti');
+  if (i > 0) {
+    const [depoArg, dosya] = process.argv.slice(i + 1, i + 3);
+    if (!depoArg || !dosya) { console.error('Kullanım: node araclar/cekirdege-aktar.mjs --ileti <depo> <ileti dosyası>'); process.exit(1); }
+    const d = path.resolve(depoArg);
+    let metin; try { metin = fs.readFileSync(path.resolve(d, dosya), 'utf8'); } catch { console.error('Hata: commit iletisi okunamadı.'); process.exit(1); }
+    const sonuc = await iletiTara(d, metin, kaynakOku(d));
+    process.exit(sonuc && raporla(sonuc) ? 0 : 1);
+  }
   const indeks = process.argv.includes('--indeks');
   const taranacak = arg(indeks ? '--indeks' : '--tara');
   if (indeks && (!taranacak || taranacak.startsWith('--'))) {
@@ -327,7 +446,7 @@ if (process.argv[1] && fs.existsSync(process.argv[1]) && fs.realpathSync(process
   }
   if (taranacak) {
     const d = path.resolve(taranacak);
-    let kaynak = null; try { kaynak = fs.readFileSync(path.join(d, '.git', 'ofis-kaynak'), 'utf8').trim(); } catch {}
+    let kaynak = kaynakOku(d);
     if (!indeks && !kaynak && fs.existsSync(path.join(d, 'kisi.json'))) kaynak = d;
     const sonuc = indeks ? await indeksTara(d, kaynak) : await tara(d, kaynak);
     process.exit(sonuc && raporla(sonuc) ? 0 : 1);
@@ -338,13 +457,17 @@ if (process.argv[1] && fs.existsSync(process.argv[1]) && fs.realpathSync(process
     if (['--hedef', '--commit', '--tara'].includes(process.argv[i])) i++;
     else if (process.argv[i] === '--zorla') zorla = true;
   }
+  const mesaj = arg('--commit');
+  // Kanca kapalı olsa da ileti taransın; hedefe dokunmadan önce.
+  if (mesaj) { const ileti = await iletiTara(hedef, mesaj, BURASI, false); if (!ileti || !raporla(ileti)) process.exit(1); }
   const liste = await kopyala(hedef, zorla);
   if (!liste) process.exit(1);
   console.log(`${liste.length} dosya kopyalandı → ${hedef}`);
   depoHazirla(hedef);
-  const mesaj = arg('--commit');
   if (mesaj) {
     git(hedef, 'add', '-A');
+    // Windows'ta (core.fileMode=false) kancalar çalıştırılabilir olarak kaydedilsin.
+    for (const k of ['pre-commit', 'commit-msg']) if (fs.existsSync(path.join(hedef, '.githooks', k))) git(hedef, 'update-index', '--chmod=+x', '--', `.githooks/${k}`);
     if (!git(hedef, 'status', '--porcelain')) { console.log('Değişiklik yok; commit yapılmadı.'); process.exit(0); }
     execFileSync('git', ['-C', hedef, 'commit', '-q', '-m', mesaj], { stdio: 'inherit' });
     console.log('Commit yapıldı:', git(hedef, 'log', '-1', '--format=%h %s'));

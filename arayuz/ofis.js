@@ -209,9 +209,10 @@ function seritCiz(gunler) {
   }).join('')}</span>`;
 }
 
-// "Belki" bölümü açıksa dakikalık yenilemede kapanmasın.
-let belkiAcik = false;
-document.addEventListener('toggle', e => { if (e.target.classList?.contains('belki-liste')) belkiAcik = e.target.open; }, true);
+// "Belki" bölümü ve "Sırada"nın "+n daha"sı açıksa dakikalık yenilemede kapanmasın.
+let belkiAcik = false, siradaAcik = false;
+const SIRADA_GORUNEN = 5;
+document.addEventListener('toggle', e => { if (e.target.classList?.contains('belki-liste')) belkiAcik = e.target.open; if (e.target.classList?.contains('sirada-fazla')) siradaAcik = e.target.open; }, true);
 function liste(odalar, satir) {
   return odalar.length ? `<ul>${odalar.map(o => `<li data-id="${kacis(o.id)}" tabindex="0" role="button">${satir(o)}</li>`).join('')}</ul>` : '';
 }
@@ -225,14 +226,15 @@ function bugunCiz() {
   const dikkat = [
     ...o.filter(x => x.alarm === 'devir').map(x => ({ x, metin: `yönetici kaydı ${x.tac.kayitMB} MB · devret` })),
     ...o.filter(x => !macta() && (x.gelen ?? []).some(g => !g.okundu)).map(x => ({ x, metin: `${(x.gelen ?? []).filter(g => !g.okundu).length} not yöneticiyi bekliyor · ${x.tac ? 'yöneticiyi aç' : 'yönetici yok, odaya bak'}`, bag: x.tac })),
-    ...o.filter(x => x.id === 'lobi').map(x => ({ x, metin: `${x.oturumlar.length} oturum gruplanmamış · Claude'a "ofis eşlemesini güncelle" de` })),
+    // Lobi: hiçbir odaya bağlanmamış oturumlar. Kullanıcıya ne olduğu ve ne yapacağı kendi dilinde söylenir.
+    ...o.filter(x => x.id === 'lobi').map(x => ({ x, metin: `${x.oturumlar.length} oturum henüz bir odaya bağlı değil · bir Claude oturumunda "ofis eşlemesini güncelle" yazarsan odalarına yerleşir` })),
   ];
   const tarihli = o.map(x => [x, sonTarihGunu(x)]).filter(([, g]) => yaklasanMi(g, 14)).sort((a, b) => a[1] - b[1]);
   // Odaktaki işler kendi kutusunda. Sırada önce son tarihi yakın olanlar, sonra en son çalışılanlar gelir.
   const yakinTarihler = new Map(tarihli.map(([x, g]) => [x.id, g]));
   const sirada = o.filter(x => !odakOdalar.has(x.id) && x.durum?.alanlar?.['sıradaki'])
     .sort((a, b) => (yakinTarihler.get(a.id) ?? 15) - (yakinTarihler.get(b.id) ?? 15)
-      || (senZamani(b) ?? 0) - (senZamani(a) ?? 0)).slice(0, 6);
+      || (senZamani(b) ?? 0) - (senZamani(a) ?? 0)).slice(0, 12);
   const sen = x => x.sonSendenKesin ? x.sonSenden : null;
   const dun = o.filter(x => sen(x) >= dunBasi && sen(x) < bugunBasi.getTime()).sort((a, b) => sen(b) - sen(a)); // en son bırakılan üstte
   const unutulan = o.filter(x => x.tac && senZamani(x) && simdi - senZamani(x) > 7 * GUN && simdi - senZamani(x) < 45 * GUN)
@@ -249,7 +251,7 @@ function bugunCiz() {
   </li>`; };
   $('#sira-sende').innerHTML = sira.length || belki.length ? kutu(`Sıra sende · ${sira.length}`,
     (sira.length ? `<ul>${sira.map(soruSatiri).join('')}</ul>` : '<p class="kutu-not">Açıkça karar bekleyen soru yok.</p>')
-    + (belki.length ? `<details class="belki-liste"${belkiAcik ? ' open' : ''}><summary>Belki · ${belki.length} — soru olabilir</summary><ul>${belki.map(soruSatiri).join('')}</ul></details>` : ''), 'sira') : '';
+    + (belki.length ? `<details class="belki-liste"${belkiAcik ? ' open' : ''}><summary>Belki soru · ${belki.length} <span class="soluk">(son mesajı soru gibi bitiyor)</span></summary><ul>${belki.map(soruSatiri).join('')}</ul></details>` : ''), 'sira') : '';
   $('#bugun').innerHTML = [
     (() => {
       const odak = [...odakOdalar].map(id => o.find(x => x.id === id)).filter(Boolean);
@@ -263,7 +265,13 @@ function bugunCiz() {
     kutu('Dikkat', dikkat.length ? `<ul>${dikkat.map(({ x, metin, bag }) => `<li><button type="button" class="oda-ac" data-oda="${kacis(x.id)}">${kacis(x.ad)}</button> <span>${bag ? `<a href="${oturumBag(bag)}">${kacis(metin)}</a>` : kacis(metin)}</span></li>`).join('')}</ul>` : '', 'dikkat'),
     kutu('Şu an çalışan', liste(calisan, x => `<b>${kacis(x.ad)}</b> <span>${x.calisan} masa</span>`)),
     kutu('Yaklaşan son tarihler', liste(tarihli.map(([x]) => x), x => { const g = sonTarihGunu(x); return `<b>${kacis(x.ad)}</b> <span>${g < 0 ? `${-g} gün geçti` : g === 0 ? 'bugün' : `${g} gün`}</span>`; })),
-    kutu('Sırada', liste(sirada, x => { const y = durumYasi(x); return `<b>${kacis(x.ad)}:</b> ${kacis(x.durum.alanlar['sıradaki'])}${y >= 3 ? ` <span class="bayat-not">(${y} gün önce yazılmış)</span>` : ''}`; })),
+    // Sırada: ilk 5 satır görünür, gerisi "+n daha" ile açılır (uzun kutu masaüstü ızgarasını bozmasın; açık kalışı korunur)
+    (() => {
+      const satir = x => { const y = durumYasi(x); return `<b>${kacis(x.ad)}:</b> ${kacis(x.durum.alanlar['sıradaki'])}${y >= 3 ? ` <span class="bayat-not">(${y} gün önce yazılmış)</span>` : ''}`; };
+      if (!sirada.length) return '';
+      const ilk = sirada.slice(0, SIRADA_GORUNEN), kalan = sirada.slice(SIRADA_GORUNEN);
+      return kutu('Sırada', liste(ilk, satir) + (kalan.length ? `<details class="sirada-fazla"${siradaAcik ? ' open' : ''}><summary>+${kalan.length} daha</summary>${liste(kalan, satir)}</details>` : ''), 'sirada-kutu');
+    })(),
     kutu('Dün bıraktıkların', liste(dun, x => `<b>${kacis(x.ad)}</b> <span>${new Date(sen(x)).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}</span>`)),
     // Bakım: acil olmayan iki liste tek, katlanmış bir kutuda. Bellek azsa açık gelir.
     (() => {
@@ -665,6 +673,9 @@ const DEVIR_DURUM = { bekliyor: ['bekliyor', "Windows Ofis'i henüz almadı (Win
   'oda-yok': ['odası yok', "Bu oda Windows'taki eşlemede bulunamadı (eşleme gelince yeniden denenir)"],
   iptal: ['geri alındı', 'Not geri alındı'], 'iptal-istendi': ['geri alınıyor', "Geri alma istendi; Windows Ofis'i uygulayacak"] };
 let devirNotlariAcik = false;
+// Sunucu önizlemeyi harf sınırında keser ("… Codex bölümü 05:56'da ha…"); son yarım kelime atılır.
+// (Baştan kelime ortasında başlayan özet sunucudan öyle geliyor: devir.mjs'deki özet çıkarımı; burada düzeltilmez.)
+const kelimedeKes = t => { t = String(t ?? ''); if (!t.endsWith('…')) return t; const g = t.slice(0, -1), b = g.lastIndexOf(' '); return b > g.length * 0.6 ? `${g.slice(0, b).replace(/[\s,;:·—-]+$/, '')}…` : t; };
 try { devirNotlariAcik = localStorage.getItem('ofis-devir-notlari-acik') === 'true'; } catch {}
 function karsiCiz() {
   const k = $('#karsi'); if (!k) return;
@@ -691,7 +702,7 @@ function karsiCiz() {
   const sag = notlar.length ? `<details class="devir-notlari"${devirNotlariAcik ? ' open' : ''}>
     <summary>${d.tekKip ? 'Giden devir notları' : giden ? "Windows'a giden devir notları" : "Mac'ten gelen devir notları"} · ${notlar.length}</summary>
     <ul>${notlar.map(n => { const [ad, ip] = Object.hasOwn(DEVIR_DURUM, n.durum) ? DEVIR_DURUM[n.durum] : ['bilinmiyor', '']; return satir(n.oda,
-      `<span class="devir-durum ${kacis(n.durum)}" title="${kacis(d.tekKip && n.durum === 'bekliyor' ? 'Ana bilgisayar henüz aktarmadı' : ip)}">${kacis(ad)}</span> ${ac(n.oda, n.odaAd || n.oda, n.id)} <span class="soluk">${goreli(Date.parse(n.zaman))} önce</span>${n.durum === 'silindi' && giden ? ` <button type="button" class="devir-yeniden" data-not="${kacis(n.id)}">yeniden gönder</button>` : ''} — ${kacis(n.ozet)}`, n.id); }).join('')}</ul></details>` : '';
+      `<span class="devir-durum ${kacis(n.durum)}" title="${kacis(d.tekKip && n.durum === 'bekliyor' ? 'Ana bilgisayar henüz aktarmadı' : ip)}">${kacis(ad)}</span> ${ac(n.oda, n.odaAd || n.oda, n.id)} <span class="soluk">${goreli(Date.parse(n.zaman))} önce</span>${n.durum === 'silindi' && giden ? ` <button type="button" class="devir-yeniden" data-not="${kacis(n.id)}">yeniden gönder</button>` : ''} — ${kacis(kelimedeKes(n.ozet))}`, n.id); }).join('')}</ul></details>` : '';
   // Mac: vekili olmayan sık odalar ve uzun süredir boşta duran vekiller (vekil.mjs; haftalık bakım da aynı kuralı kullanır)
   const vo = veri.vekilOnerisi;
   const alt = vo && (vo.ac.length || vo.cikar.length) ? `<div class="vekil-onerisi"><h3>🛟 Vekil önerisi <span class="soluk">· haftalık bakım bunları kendiliğinden yapar</span></h3>
@@ -792,7 +803,8 @@ $('#bildirim')?.addEventListener('click', async () => {
 });
 
 // Ağaç dalının kaynağı kendi anahtarıdır (data-k): aynı odanın başka dalı paneli kapatmaz
-$('#bina').addEventListener('click', e => { const o = e.target.closest('.oda, .oda3b, .dal'); if (o) cekmeceAcKapa(o.dataset.id, o.dataset.k ?? o.dataset.id); });
+// Telefondaki dal listesinin satırı (.dal-satir) dalın kendisiyle aynı kimliği taşır: aynı paneli açar.
+$('#bina').addEventListener('click', e => { const o = e.target.closest('.oda, .oda3b, .dal, .dal-satir'); if (o) cekmeceAcKapa(o.dataset.id, o.dataset.k ?? o.dataset.id); });
 
 // 2B / 3B görünüm: seçim bu tarayıcıda hatırlanır.
 let gorunum = '2b';
