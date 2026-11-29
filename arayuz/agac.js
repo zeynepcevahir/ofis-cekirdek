@@ -48,75 +48,6 @@
   const R = { canli: ['#4f9a4a', '#6cb35f', '#3f8a3d'], soluk: ['#9bb38a', '#b4c3a2', '#8aa27a'], uykuda: ['#c9c2b6', '#bdb6a9', '#d3cdc2'] };
   const kucuk = s => String(s ?? '').toLocaleLowerCase('tr');
 
-  // --- Hasat dalı (degerlendirme/2026-11-28-agac-kitaplik-danisma.md → "Ağaçla bağ — KARAR") ---
-  // Yayımlanan çalışma hemen kendi rafına girer; dalı ağaçta HASAT_GUN gün altın halkalı bir "hasat" meyvesi ve
-  // "Kitaplıkta gör" bağlantısı taşır. Eşleşme kitaplik.json'daki yayının isteğe bağlı oda + eklendi ("YYYY-MM-DD")
-  // alanlarından. Süre dolunca yalnız işaret kalkar; dalın kendisini kaldırmak odanın verisine bağlı (bu sürümde yok).
-  const HASAT_GUN = 30;
-  // "YYYY-MM-DD" → o günün yerel gece yarısı; biçim ya da gün geçersizse (ör. 2026-02-30) null
-  const gunOku = s => {
-    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s ?? '').trim());
-    if (!m) return null;
-    const d = new Date(+m[1], +m[2] - 1, +m[3]);
-    return d.getFullYear() === +m[1] && d.getMonth() === +m[2] - 1 && d.getDate() === +m[3] ? d : null;
-  };
-  // Eklendiği günden bugüne kaç takvim günü geçti (aynı gün 0; yaz saati geçişinde de tam gün: yuvarlanır)
-  const gecenGun = (eklendi, bugun = new Date()) => {
-    const d = gunOku(eklendi);
-    if (!d) return null;
-    return Math.round((new Date(bugun.getFullYear(), bugun.getMonth(), bugun.getDate()) - d) / GUN);
-  };
-  // Hasatta mı: eklendiği gün dahil HASAT_GUN gün (0…29). İleri tarihli (yanlış yazılmış) kayıt sayılmaz.
-  const hasatMi = (y, bugun = new Date()) => { const g = y?.oda ? gecenGun(y.eklendi, bugun) : null; return g !== null && g >= 0 && g < HASAT_GUN; };
-  // Yayınları dallara bağlar: tohumAnahtar → hasattaki yayınlar (yeniden eskiye). Odanın birden çok dalı varsa
-  // adı yayının kısa adıyla / başlığıyla örtüşen dal; yoksa odanın kendi (işaretli) dalı; o da yoksa ilk dalı.
-  function hasatEsle(yayinlar, dallar, bugun = new Date()) {
-    const sonuc = new Map();
-    for (const y of yayinlar ?? []) {
-      if (!hasatMi(y, bugun)) continue;
-      const aday = (dallar ?? []).filter(d => d.id === y.oda);
-      if (!aday.length) continue;
-      const yk = kucuk(y.kisaAd), yb = kucuk(y.baslik);
-      const adUyar = d => { const a = kucuk(d.kisaAd ?? d.gorunenAd); return !!a && (yb.includes(a) || yk.includes(a) || (!!yk && a.includes(yk))); };
-      const dal = aday.find(adUyar) ?? aday.find(d => !d.isaretsiz) ?? aday[0];
-      const liste = sonuc.get(dal.tohumAnahtar) ?? sonuc.set(dal.tohumAnahtar, []).get(dal.tohumAnahtar);
-      liste.push({ ...y, gecen: gecenGun(y.eklendi, bugun) });
-    }
-    for (const l of sonuc.values()) l.sort((a, b) => a.gecen - b.gecen);
-    return sonuc;
-  }
-  window.agacHasat = { HASAT_GUN, gunOku, gecenGun, hasatMi, hasatEsle }; // araclar/arayuz-testi.mjs bunları sınar
-  // kitaplik.json ağaç için ayrıca (ve seyrek: 10 dakikada bir) alınır; kitaplik.js'in verisi kendi kapsamında.
-  // Yalnız oda + eklendi alanı olan kayıtlar tutulur; değişince ağaç yeniden çizilir.
-  let hasatYayinlari = [], hasatAlindi = 0, hasatSurer = false;
-  function hasatTazele(zorla = false) {
-    if (hasatSurer || (!zorla && hasatAlindi && Date.now() - hasatAlindi < 10 * 60e3)) return;
-    hasatSurer = true;
-    fetch('kitaplik.json', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(v => {
-      if (!Array.isArray(v?.yayinlar)) return;
-      const yeni = v.yayinlar.filter(y => y?.oda && y?.eklendi).map(y => ({ anahtar: y.anahtar, oda: y.oda, eklendi: y.eklendi, kisaAd: y.kisaAd, baslik: y.baslik }));
-      const degisti = JSON.stringify(yeni) !== JSON.stringify(hasatYayinlari);
-      hasatYayinlari = yeni;
-      if (degisti && document.body.dataset.gorunum === 'agac' && typeof binaCiz === 'function') binaCiz();
-    }).catch(() => {}).finally(() => { hasatAlindi = Date.now(); hasatSurer = false; });
-  }
-  // "Kitaplıkta gör": kitaplik.js genel bir gösterme işlevi verirse o; yoksa sırtı bulup gösterir ve açar
-  // (açıksa yeniden tıklamak kapatırdı: yalnız odaklanır). Tam ekranda kitaplık çizilmez: önce tam ekrandan çıkılır.
-  async function kitaplikGit(anahtar) {
-    if (document.body.classList.contains('agac-tam')) await window.agacTamEkran?.(false);
-    if (typeof window.kitaplikGoster === 'function') return window.kitaplikGoster(anahtar);
-    const davranis = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
-    const s = anahtar && document.querySelector(`.sirt[data-yayin="${CSS.escape(anahtar)}"]`);
-    if (!s) { // kitaplık henüz yüklenmediyse en azından kitaplığa in
-      const k = document.querySelector('#kitaplik');
-      k?.scrollIntoView({ behavior: davranis, block: 'start' }); k?.querySelector('h2')?.focus({ preventScroll: true });
-      return;
-    }
-    s.scrollIntoView({ behavior: davranis, block: 'center' });
-    if (s.getAttribute('aria-expanded') === 'true') s.focus({ preventScroll: true });
-    else s.click();
-  }
-
   // Kübik Bezier üzerinde nokta ve teğet
   const bez = (p, t) => {
     const u = 1 - t;
@@ -185,9 +116,6 @@
     // Proje ağacında sıra listedeki sıradır (1. bölüm en altta); akademik ağaçta olgunluk.
     const dallar = PR ? PR.dallar : acilmis.sort((a, b) => (EVRE[b.evre]?.sira ?? 0) - (EVRE[a.evre]?.sira ?? 0) || a.gorunenAd.localeCompare(b.gorunenAd, 'tr'));
     const n = dallar.length;
-    // Hasat: son HASAT_GUN günde yayımlanıp kitaplığa giren çalışmaların dalları (proje ağacında yok)
-    if (!PR) hasatTazele();
-    const hasatlar = PR ? new Map() : hasatEsle(hasatYayinlari, dallar);
     const tam = document.body.classList.contains('agac-tam');
     const tamDugme = `<button type="button" class="agac-tam-dugme" aria-pressed="${tam}" aria-label="${tam ? 'Tam ekrandan çık' : 'Tam ekran: yalnız ağaç'}" title="${tam ? 'Tam ekrandan çık (F ya da Esc)' : 'Tam ekran (F): yalnız ağaç; tekerlekle büyüt, sürükleyerek kaydır'}">${tam ? '✕' : '⛶'}</button>`;
     const baslikHtml = PR
@@ -379,19 +307,6 @@
         // Soru işareti konuşma balonu biçiminde (köşeli + kuyruk): yuvarlak meyvelerle karışmasın
         g.push(`<g class="dal-soru"><path d="M${f1(sx - 6)},${f1(sy + 10)} l-4,8 l10,-8 z"/><rect x="${f1(sx - gen)}" y="${f1(sy - 11)}" width="${gen * 2}" height="22" rx="4"/><text x="${f1(sx)}" y="${f1(sy + 4.5)}">?${sq > 1 ? sq : ''}</text></g>`);
       }
-      // Hasat: uçta altın halkalı tek altın meyve (olgun meyvelerden ayrılsın) ve dalın dışında "Kitaplıkta gör"
-      // bağlantısı (dalın kendisi düğme; bağlantı onun içine konmaz). Odakta arkada kalan dalda bağlantı çizilmez.
-      const hasat = hasatlar.get(o.tohumAnahtar) ?? null;
-      let hasatBag = '';
-      if (hasat) {
-        const hx = uc[0] - yon * 4, hy = uc[1] + 17;
-        g.push(`<g class="hasat-isaret"><line class="sap" x1="${f1(hx)}" y1="${f1(uc[1] + 2)}" x2="${f1(hx)}" y2="${f1(hy - 7)}"/><circle class="hasat-halka" cx="${f1(hx)}" cy="${f1(hy)}" r="10.5"/>${meyveCiz(hx, hy, 6.5, true, false)}</g>`);
-        if (!arkada) {
-          const y = hasat[0], bx = hx + yon * 14, by = hy + 24;
-          hasatBag = `<a class="hasat-bag" href="#kitaplik" data-yayin="${kacis(y.anahtar)}" aria-label="${kacis(`Kitaplıkta gör: ${y.kisaAd ?? y.baslik ?? y.anahtar}`)}">`
-            + `<text x="${f1(bx)}" y="${f1(by)}"${sol ? ' text-anchor="end"' : ''}>Kitaplıkta gör ↓</text></a>`;
-        }
-      }
       // tıklama alanı: dal boyunca kalın görünmez çizgi
       g.unshift(`<path class="dal-alan" d="${yol(p)}"/>`);
       const zaman = zamanMetni(o);
@@ -399,7 +314,7 @@
       // Önizleme satırı ile ekran okuyucu aynı bilgiyi alır (önizleme aria-hidden)
       const bilgi = PR
         ? [e.uzun + (o.evreYok ? ' (evre yazılmamış)' : ''), o.altlar?.length && `${o.altlar.length} alt başlık`, o.evreNot].filter(Boolean)
-        : [e.uzun + (uyku ? ', uykuda' : c === 'soluk' ? ', soluk' : ''), zaman, sq && `${sq} soru seni bekliyor`, tarih && `son tarih ${tarih}`, o.hedef && `hedef: ${o.hedef}`, sirada && `sıradaki: ${sirada}`, o.evreNot, hasat && `hasat: ${hasat.map(y => y.kisaAd ?? y.baslik).join(', ')} yayımlandı, kitaplıkta (${HASAT_GUN - hasat[0].gecen} gün daha altın meyveli)`, projeVar && (acik ? 'açık: bölüme tıkla → proje ağacı · dala tıkla → panel · Esc → bütün ağaç' : '⋔ işaretine tıkla: bölümleri dalda aç')].filter(Boolean);
+        : [e.uzun + (uyku ? ', uykuda' : c === 'soluk' ? ', soluk' : ''), zaman, sq && `${sq} soru seni bekliyor`, tarih && `son tarih ${tarih}`, o.hedef && `hedef: ${o.hedef}`, sirada && `sıradaki: ${sirada}`, o.evreNot, projeVar && (acik ? 'açık: bölüme tıkla → proje ağacı · dala tıkla → panel · Esc → bütün ağaç' : '⋔ işaretine tıkla: bölümleri dalda aç')].filter(Boolean);
       // Proje ağacında arama bölüm adında, notunda ve alt başlıklarında (odanın adında değil: her bölüm onu taşır)
       const aranan = PR ? [o.gorunenAd, o.evreNot, e.ad, ...(o.altlar ?? []).flatMap(a => [`${a.no ?? ''} ${a.ad}`, a.not])]
         : [o.gorunenAd, o.ad, sirada, o.hedef, e.ad, e.uzun, ...(o.isaretsiz ? [] : o.oturumlar.map(s => s.baslik))];
@@ -416,14 +331,12 @@
         listeSatirlari.push(`<li${silik ? ' class="silik"' : ''}><button type="button" class="dal-satir" data-id="${kacis(o.id)}" data-k="${kacis(o.tohumAnahtar)}">
           <span class="dal-satir-ad">${odak ? '★ ' : ''}${kacis(o.gorunenAd)}${sq ? ` <span class="isaret-soru">?${sq > 1 ? sq : ''}</span>` : ''}</span>
           <span class="dal-satir-evre">${kacis(e.ad)}${o.evreYok ? ' (yazılmamış)' : ''}</span>
-          <span class="dal-satir-tarih${gun !== null && gun <= 7 ? ' yakin' : ''}">${tarihYazi ? `son tarih: ${kacis(tarihYazi)}` : ''}</span></button>${hasat
-            ? `<button type="button" class="hasat-satir" data-yayin="${kacis(hasat[0].anahtar)}" aria-label="${kacis(`Kitaplıkta gör: ${hasat[0].kisaAd ?? hasat[0].baslik ?? hasat[0].anahtar}`)}"><span class="isaret-hasat" aria-hidden="true"></span>Kitaplıkta gör ↓</button>` : ''}</li>`);
+          <span class="dal-satir-tarih${gun !== null && gun <= 7 ? ' yakin' : ''}">${tarihYazi ? `son tarih: ${kacis(tarihYazi)}` : ''}</span></button></li>`);
       }
       const dalG = `<g class="dal ${c}${silik ? ' silik' : ''}${acik ? ' acik' : ''}${arkada ? ' arka' : ''}"${projeVar ? ` data-genis="${kacis(o.tohumAnahtar)}"` : ''} data-id="${kacis(o.id)}" data-k="${kacis(o.tohumAnahtar)}" data-onizleme="${kacis(onizleme)}" tabindex="${arkada ? -1 : 0}"${arkada ? ' aria-hidden="true"' : ''} role="button" aria-label="${kacis(erisim)}">${g.join('')}</g>`;
       // Açık dal ve kolları ayrı tutulur: en sonda (en üstte) çizilir, Tab dal → 1. bölüm → son bölüm sırasıyla gider
-      // (hasat bağlantısı Tab sırasında dalın hemen ardından gelir)
-      if (acik) odakParca.push(dalG, hasatBag, ...kollar);
-      else dalParca.push(...inceler.reverse(), hasatBag, dalG);
+      if (acik) odakParca.push(dalG, ...kollar);
+      else dalParca.push(...inceler.reverse(), dalG);
     });
     // Tab sırası üstten alta: DOM'da üstteki (yeni) dallar önce
     parca.push(...dalParca.reverse(), ...odakParca);
@@ -450,7 +363,6 @@
       + `<span class="evre-lejant">${simge(`<path class="dal-govde soluk" d="M2,16 Q14,12 28,4" stroke-width="3"/>${yaprakCiz(16, 13, -25, 6, 3, R.soluk[0])}`)}soluk (7–30 gün) <b>${canSay('soluk')}</b></span>`
       + `<span class="evre-lejant">${simge('<path class="dal-govde uykuda" d="M2,16 Q14,12 28,4" stroke-width="3"/>')}uykuda (30+ gün) <b>${canSay('uykuda')}</b></span>`
       + `<span class="evre-lejant ayrac"><span class="dal-proje-l">⋔</span> başlık listesi var (⋔ işaretine tıkla: bölümler dalda açılır)</span>`
-      + (hasatlar.size ? `<span class="evre-lejant">${simge(`<circle class="hasat-halka" cx="15" cy="10" r="8"/>${meyveCiz(15, 10, 5, true, false)}`)}hasat: yeni yayımlandı (${HASAT_GUN} gün)</span>` : '')
       + `<span class="evre-lejant"><span class="isaret-soru">?</span> seni bekleyen soru</span><span class="evre-lejant"><span class="dal-yildiz-l">★</span> odakta</span><span class="evre-lejant"><span class="dal-tarih-l">n gün</span> son tarih</span>`;
     const tahmin = dallar.filter(o => o.evreKaynak === 'tahmin').length;
     // Evrelerin gözden geçirilmesi: en son ne zaman; kaç dalın evresi 14 günden eski (ya da hiç verilmemiş)
@@ -610,9 +522,6 @@
     const pd = e.target.closest?.('.dal-odak-dugme');
     if (pd) { e.stopPropagation(); window.agacDalAc?.(pd.dataset.anahtar); return; }
     if (document.body.dataset.gorunum !== 'agac' || suruklendi) return; // sürükleme sonrası tıklama sayılmaz
-    // Hasat dalının "Kitaplıkta gör" bağlantısı (çizimde ve telefon listesinde): aşağı kayıp ilgili sırtı açar
-    const hb = e.target.closest?.('#bina .hasat-bag, #bina .hasat-satir');
-    if (hb) { e.preventDefault(); e.stopPropagation(); kitaplikGit(hb.dataset.yayin); return; }
     const bd = e.target.closest?.('#bina .bolum-dal');
     if (bd) { e.stopPropagation(); acikDal = null; window.projeAgaciAc?.(bd.dataset.oda, Number(bd.dataset.p), Number(bd.dataset.sira)); return; }
     if (e.target.closest?.('#bina .agac-odak-kapat')) { e.stopPropagation(); odakKapat(); return; }
@@ -664,7 +573,7 @@
     document.querySelector('.agac-tam-dugme')?.focus();
   }
   window.agacTamEkran = agacTamEkran;
-  document.addEventListener('click', e => { if (e.target.closest?.('.agac-tam-dugme')) agacTamEkran(); if (e.target.closest?.('#tazele')) hasatTazele(true); }); // Yenile: hasat da yeniden alınsın
+  document.addEventListener('click', e => { if (e.target.closest?.('.agac-tam-dugme')) agacTamEkran(); });
   // Tarayıcının kendi tam ekranından (Esc) çıkılınca sayfa içi tam pencere de kapanır
   document.addEventListener('fullscreenchange', () => {
     if (!document.fullscreenElement && apiIle && document.body.classList.contains('agac-tam')) { apiIle = false; document.body.classList.remove('agac-tam'); tamYenile(); }

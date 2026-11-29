@@ -153,36 +153,14 @@
     const haric = kural.doktoraSonrasiHaricMadde === undefined ? '3' : kural.doktoraSonrasiHaricMadde;
     const kesin = Number.isFinite(u.kesin) ? u.kesin : u.toplam - (u.kosulluPuan ?? 0);
     const kaynak = [kural.kaynak, kural.yururluk && `yürürlük ${kural.yururluk}`, kural.sonDenetim && `son denetim ${kural.sonDenetim}`].filter(Boolean).join(' · ');
-    // Doçentlik takibi (docentlik.json): yayın dışı kalemler toplama katılır; zorunlu koşullar ve uzmanın özeti olduğu gibi.
-    // Uzmanın özeti Kitaplık'ın hesabından farklıysa ikisi de görünür (biri sessizce seçilmez).
-    const doc = veri.docentlik;
-    const altSatir = u.yayin && u.yayinDisi ? `Yayın: ${u.yayin.kesin} · Yayın dışı: ${u.yayinDisi.kesin}` : '';
-    const ozet = doc?.ozet ?? {};
-    const farkli = (uzman, bizim) => Number.isFinite(uzman) && Number.isFinite(bizim) && Math.abs(uzman - bizim) > 0.005;
-    const uzmanToplam = farkli(ozet.temkinli, kesin) ? ` · uzmanın temkinli hesabı: ${ozet.temkinli}` : '';
-    const uzmanSonrasi = farkli(ozet.temkinliSonrasi, u.sonrasi) ? ` · uzmanın temkinli hesabı: ${ozet.temkinliSonrasi}` : '';
-    const IM = { tamam: ['✓', 'tamam'], eksik: ['✕', 'eksik'], belirsiz: ['?', 'belirsiz'] };
-    const kosullar = doc?.kosullar?.length ? `<div class="puan-kosullar"><b>${kacis('Zorunlu koşullar')}</b><ul>${doc.kosullar.map(k => {
-      const [im, ad] = IM[k.durum] ?? IM.belirsiz;
-      return `<li class="kosul-${kacis(k.durum)}"${k.detay ? ` title="${kacis(k.detay)}"` : ''}><span class="kosul-im" aria-label="${kacis(ad)}">${im}</span> ${kacis(k.ad)}${k.detay ? ` <small class="soluk">${kacis(k.detay)}</small>` : ''}</li>`;
-    }).join('')}</ul></div>` : '';
-    const takip = doc ? `<p class="puan-kaynak soluk">${kacis(`Doçentlik takibi: ${doc.guncellendi ?? 'tarih yok'} · ayrıntı DOCENTLIK-TAKIP.md`)}</p>` : '';
-    const docHata = doc?.hata ? `<p class="puan-uyari">${kacis(`${doc.hata} (yalnız geçerli kalemler sayıldı)`)}</p>` : '';
-    const uyari = doc && !(doc.hata && !doc.kalemSayisi)
-      ? 'Yayın dışı kalemler (atıf, proje, eğitim-öğretim …) ve zorunlu koşullar doçentlik takibinden gelir; 100/90 eşiği aşağıdaki koşullarda izlenir, Kitaplık kendisi denetlemez.'
-      : 'Bu toplam yalnız yayınları sayar; 100/90 eşiği ve zorunlu koşullar burada denetlenmez (doçentlik takibi dosyası yok ya da okunamadı).';
     return `<div class="puan-ozeti">
       <div class="puan-ozeti-baslik"><strong>${kacis(`${veri.puanlama?.toplamBaslik || `${baslik} toplamı`} (kesin): ${kesin} puan`)}</strong>
-        ${altSatir ? `<small class="puan-alt">${kacis(altSatir + uzmanToplam)}</small>` : uzmanToplam ? `<small>${kacis(uzmanToplam.slice(3))}</small>` : ''}
         ${u.kosulluPuan ? `<small class="puan-kosullu">${kacis(`+${u.kosulluPuan} puan koşullu (koşul sağlanırsa toplam ${u.toplam})`)}</small>` : ''}
         ${u.bekleyenPuan ? `<small class="puan-bekleyen">${kacis(`+${u.bekleyenPuan} puan kanıt ya da teyit bekliyor (toplama katılmadı)`)}</small>` : ''}
         ${dokum ? `<small>${kacis(dokum)}</small>` : ''}
-        ${Number.isFinite(u.sonrasi) ? `<small class="puan-sonrasi">${kacis(`Doktora sonrası: ${u.sonrasi} / ${esik}${haric ? ` (madde ${haric} hariç)` : ''}${u.donemsiz ? ` · ${u.donemsiz} kalemin dönemi yazılmamış` : ''}${u.karisik ? ` · ${u.karisik} grubun dönemi karışık` : ''}${uzmanSonrasi}`)}</small>` : ''}</div>
-      ${kosullar}
-      <p class="puan-uyari">${kacis(uyari)}</p>
-      ${docHata}
+        ${Number.isFinite(u.sonrasi) ? `<small class="puan-sonrasi">${kacis(`Doktora sonrası: ${u.sonrasi} / ${esik}${haric ? ` (madde ${haric} hariç)` : ''}${u.donemsiz ? ` · ${u.donemsiz} kalemin dönemi yazılmamış` : ''}${u.karisik ? ` · ${u.karisik} grubun dönemi karışık` : ''}`)}</small>` : ''}</div>
+      <p class="puan-uyari">${kacis('Bu toplam yalnız yayınları sayar; 100/90 eşiği ve zorunlu koşullar burada denetlenmez (atıf, eğitim-öğretim, proje gibi maddeler de yok).')}</p>
       ${kaynak ? `<p class="puan-kaynak soluk">${kacis(`Kurallar: ${kaynak}`)}</p>` : ''}
-      ${takip}
       <details${puanAcik ? ' open' : ''}>
         <summary>${kacis('Puan dökümü')}</summary>
         ${maddeler}

@@ -5,36 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ofis</title>
 <link rel="stylesheet" href="ofis.css">
-<link rel="stylesheet" href="yardim.css">
 </head>
 <body>
 <header class="ust">
-  <div class="yardim-yuva">
-    <div class="baslik-sira">
-      <h1 id="selam">Ofis</h1>
-      <button type="button" id="yardim-dugme" class="yardim-dugme" aria-expanded="false" aria-controls="yardim-panel" aria-label="Kısa yardım: bu pano nedir?" title="Bu pano nedir?">?</button>
-    </div>
-    <section id="yardim-panel" class="yardim-panel" aria-labelledby="yardim-baslik" hidden>
-      <button type="button" class="yardim-kapat" aria-label="Yardımı kapat">×</button>
-      <h2 id="yardim-baslik" tabindex="-1">Bu pano nedir?</h2>
-      <p>Bütün Claude oturumlarını proje proje gösteren bir ofis binası. Her oda bir proje, her masa bir oturum.</p>
-      <h3>Görünümler</h3>
-      <dl>
-        <dt>2B</dt><dd>Katlar ve odalar düz bir plan hâlinde. Odaya tıkla: ayrıntı paneli.</dd>
-        <dt>3B</dt><dd>Aynı bina üç boyutlu. Sürükleyerek döndür, levhaya tıkla.</dd>
-        <dt>Ağaç</dt><dd>Akademik çalışmalar. Her dal bir çalışma; aşağıdaki dallar daha olgun.</dd>
-        <dt>Kitaplık</dt><dd>Ağacın altında, yayımlanmış eserler raf raf. Sırta tıkla: künye.</dd>
-      </dl>
-      <h3>Renkler ve rozetler</h3>
-      <ul class="yardim-renk">
-        <li><i class="masa bekliyor" aria-hidden="true"></i><span><b>Sıra sende:</b> Claude senin cevabını bekliyor.</span></li>
-        <li><i class="masa calisiyor" aria-hidden="true"></i><span><b>Çalışıyor:</b> oturum şu an iş yapıyor.</span></li>
-        <li><i class="masa bugun" aria-hidden="true"></i><span><b>Bugün:</b> bugün çalışıldı. Açık mavi bu hafta, gri daha eski.</span></li>
-        <li><span class="rozet devir">devir zamanı</span><span><b>Devir:</b> yöneticinin kaydı büyüdü; işi yeni bir yöneticiye devret.</span></li>
-        <li><span class="yardim-simge" aria-hidden="true">🛟</span><span><b>Vekil:</b> Mac'te odanın işini sürdüren yedek yönetici.</span></li>
-        <li><span class="yardim-simge" aria-hidden="true">🌱</span><span><b>Ağaçta evreler:</b> filiz → yaprak → çiçek → meyve → olgun. Yeşil dal son 7 günde çalışıldı, soluk dal 30 güne kadar, gri dal uykuda. Altın halkalı meyve: yeni yayımlandı, kitaplıkta.</span></li>
-      </ul>
-    </section>
+  <div>
+    <h1 id="selam">Ofis</h1>
     <p id="tarih" class="soluk"></p>
   </div>
   <div class="ozet" id="ozet"></div>
