@@ -1,11 +1,13 @@
 # Ofis
 
+[![Testler](https://github.com/zeynepcevahir/ofis-cekirdek/actions/workflows/test.yml/badge.svg)](https://github.com/zeynepcevahir/ofis-cekirdek/actions/workflows/test.yml)
+
 Claude Code oturumlarını bir **ofis binası** gibi gösteren yerel pano. Claude masaüstü uygulamasındaki her kenar çubuğu grubu bir **oda**, her açık oturum bir **masa**. Hangi masada şu an çalışıldığını, hangisinin sizden cevap beklediğini, son tarihleri ve projelerin evrelerini tek bakışta görürsünüz.
 
 - **Yerel ve neredeyse salt okunur:** yalnız `http://localhost:3737` adresinde, yalnız sizin bilgisayarınızdan açılır. Oturumları değiştirmez; istediğinizde klasör açar ya da odanın yöneticisine not düşer.
 - **Claude kotası harcamaz:** yalnız diskteki kayıtları okur.
 - **Bağımlılık yok:** Node.js 20+ yeter; `npm install` gerekmez. 3B görünüm için three.js `arayuz/vendor/` içinde gelir.
-- **Görünümler:** 2B kat planı, 3B bina, akademik ağaç (evreler: filiz → yaprak → çiçek → meyve → olgun), proje ağacı, kitaplık (yayınlar BibTeX'ten), telefon özeti.
+- **Görünümler:** 2B kat planı, 3B bina, akademik ağaç (evreler: filiz → yaprak → çiçek → meyve → olgun), proje ağacı, kitaplık (yayınlar BibTeX'ten; İlahiyat temel alanı doçentlik tablosuyla, ÜAK Tablo 6, 28.02.2025, hazır gelir), telefon özeti.
 - **İki bilgisayar:** Ofis klasörü OneDrive gibi eşitlenen bir yerdeyse Windows ve Mac aynı panoyu kullanır; her dosyayı tek bilgisayar yazar.
 
 ## Kurulum
@@ -39,7 +41,7 @@ Adınız, hitap, masaüstü ve web sitesi yolları, kitaplıktaki puanlama başl
 
 ## Testler
 
-Git indeksi testi için Git gerekir.
+Git indeksi testi için Git gerekir. Her push'ta ve PR'da GitHub Actions bu testleri Ubuntu, macOS ve Windows'ta, Node 20 ve 22 ile çalıştırır (`.github/workflows/test.yml`).
 
 ```bash
 npm test

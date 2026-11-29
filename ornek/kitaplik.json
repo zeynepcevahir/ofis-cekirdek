@@ -47,38 +47,60 @@
     }
   },
   "uakKurallari": {
-    "_aciklama": "Puan kuralları şablonu. Değerler uydurmadır; kendi alanınızın resmî tablosundan doldurun ve sonDenetim tarihini güncel tutun. Ofis yalnız buradaki sınırları uygular; eşikleri ve zorunlu koşulları denetlemez.",
-    "kaynak": "Örnek puan tablosu (kurum, tablo adı, bağlantı)",
-    "yururluk": "2026-01-01",
-    "sonDenetim": "2026-01-01",
+    "_aciklama": "İlahiyat temel alanı doçentlik puan kuralları (ÜAK, Tablo 6, yürürlük 28.02.2025) hazır gelir. Başka bir alandaysanız kendi tablonuzdan doldurun. Ofis yalnız buradaki sınırları uygular; eşikleri ve zorunlu koşulları denetlemez. Başvurudan önce resmî tabloyla karşılaştırın ve sonDenetim tarihini güncelleyin.",
+    "kaynak": "ÜAK Doçentlik Başvuru Şartları, Tablo 6: İlahiyat Temel Alanı (https://www.uak.gov.tr)",
+    "yururluk": "28.02.2025",
+    "sonDenetim": "29.11.2026",
     "toplantiMaddeleri": [
       "8-a",
-      "8-b"
+      "8-b",
+      "3-ı",
+      "3-i"
     ],
     "doktoraSonrasiEsik": 90,
     "doktoraSonrasiHaricMadde": "3",
     "sinirlar": [
+      {
+        "ad": "3-g ve 3-h birlikte",
+        "maddeler": [
+          "3-g",
+          "3-h"
+        ],
+        "enCok": 5
+      },
+      {
+        "ad": "Madde 3 toplamı",
+        "onEk": "3",
+        "enCok": 20
+      },
+      {
+        "ad": "4-c, 4-d ve 4-e birlikte",
+        "maddeler": [
+          "4-c",
+          "4-d",
+          "4-e"
+        ],
+        "enCok": 30
+      },
       {
         "ad": "Madde 8 toplamı",
         "onEk": "8",
         "enCok": 10
       },
       {
-        "ad": "4-c ve 4-d birlikte",
-        "maddeler": [
-          "4-c",
-          "4-d"
-        ],
-        "enCok": 30
+        "ad": "Madde 12 toplamı",
+        "onEk": "12",
+        "enCok": 4
       }
     ],
     "kosullu": {
-      "8-b": "Örnek koşul: düzenleme kurulunun niteliği"
+      "8-b": "Düzenleme kurulunda resmî görevli akademisyen temsilcisi bulunması koşuluyla"
     },
     "maddeAdlari": {
-      "1": "Makale",
+      "3": "Lisansüstü tezlerden üretilmiş yayın",
       "4": "Kitap",
-      "8": "Bilimsel toplantı"
+      "8": "Bilimsel toplantı",
+      "12": "Editörlük"
     }
   }
 }

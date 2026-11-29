@@ -2,6 +2,17 @@
 
 Her sürümde ne değişti, kendi Ofis'inize uygularken nelere dikkat etmeniz gerekir? En yeni sürüm en üstte.
 
+## 0.2.3 · 2026-11-29 · İlahiyat kuralları hazır, otomatik testler
+
+- **Kitaplık İlahiyat temel alanı doçentlik tablosuyla hazır gelir:**
+  - `ornek/kitaplik.json` → `uakKurallari` içinde ÜAK Tablo 6'nın (yürürlük 28.02.2025) sınırları, koşullu maddeleri, toplantı maddeleri ve doktora sonrası eşiği var.
+  - Resmî PDF depoda yok; bağlantısı `kaynak` alanında.
+  - Ofis eşikleri ve zorunlu koşulları denetlemez. Başvurudan önce resmî tabloyla karşılaştırın.
+- **Otomatik testler:** Her push'ta ve PR'da GitHub Actions üç test dosyasını Ubuntu, macOS ve Windows'ta, Node 20 ve 22 ile çalıştırır. README'de durum rozeti var.
+- **Tarama:** `tarama.depoAdresi`, deponun CI rozeti yolunu da (`/actions/workflows/<ad>.yml`) muaf tutar.
+
+**Kendi Ofis'inize uygularken:** İlahiyat alanındaysanız `ornek/kitaplik.json`'daki `uakKurallari`'nı kendi `kitaplik.json`'unuza kopyalayın. Başka bir alandaysanız değerleri kendi tablonuza göre değiştirin.
+
 ## 0.2.2 · 2026-11-29 · İkinci hakem turu düzeltmeleri
 
 - **Pano daha dayanıklı:** Türleri bozuk tek bir oturum dosyası artık panoyu düşürmüyor. Kayıt atlanır ve sağlık şeridinde sayılır.

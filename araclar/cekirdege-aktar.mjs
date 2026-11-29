@@ -129,9 +129,10 @@ async function yasakListesi(kaynak, kisi = kisiOku(kaynak)) {
   const kitaplik = kaynak ? jsonOku(path.join(kaynak, 'kitaplik.json')) : null;
   for (const yayin of Object.values(kitaplik?.yayinlar ?? {})) ekle(yayin?.kisaAd, 8);
 
+  // Deponun kendi adresi (ve CI rozeti için yalnız /actions/workflows/<ad>.yml yolları) sözcük taramasından muaf.
   const adres = tarama?.depoAdresi;
   const depoAdresi = typeof adres === 'string' && adres.trim()
-    ? new RegExp(`(?<![\\p{L}\\p{N}_.-])${adres.trim().replace(/[.*+?^\x24{}()|[\]\\]/g, '\\$&')}(?:\\.git)?/?(?=$|[\\s)>\\]"'\x60*]|[.,:;!?](?=\\s|$))`, 'gu')
+    ? new RegExp(`(?<![\\p{L}\\p{N}_.-])${adres.trim().replace(/[.*+?^\x24{}()|[\]\\]/g, '\\$&')}(?:\\.git)?(?:/actions(?:/workflows/[\\w.-]+\\.ya?ml(?:/badge\\.svg)?)?)?/?(?=$|[\\s)>\\]"'\x60*]|[.,:;!?](?=\\s|$))`, 'gu')
     : null;
   return { sozcukler: [...s].sort((a, b) => b.length - a.length), sinirli, depoAdresi, kisiVar: !!kisi, odalarVar: !!odalar };
 }

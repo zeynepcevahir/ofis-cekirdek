@@ -24,6 +24,7 @@ Sen bir akademisyenin bilgisayarına **Ofis** panosunu kuruyorsun. Ofis, Claude 
   - `yollar.masaustu` boş gelir. “Masaüstünüzde 01 …, 02 … gibi numaralı klasörler var mı, varsa hangi klasörde?” diye sor. Varsa onları içeren klasörün tam yolunu yaz, yoksa boş bırak,
   - `yollar.site`: kitaplık için `yayinlar.bib` (BibTeX yayın listesi) ve `images/kapak/` bulunan klasör; yoksa `ornek/site` kalsın,
   - `puanlama`: kitaplıktaki puan kutusunun başlığı ve açıklaması (ör. doçentlik puanlama tablosunun adı ve tarihi),
+  - Kitaplık İlahiyat temel alanı doçentlik tablosuyla (ÜAK Tablo 6, 28.02.2025) hazır gelir: kurallar `kitaplik.json` → `uakKurallari` içinde (`ornek/kitaplik.json`'dan kopyalanır). Kullanıcı başka bir alandaysa bu alanı onun tablosuna göre doldur. Ofis eşikleri ve zorunlu koşulları denetlemez; kullanıcıya başvurudan önce resmî tabloyla karşılaştırmasını söyle. Resmî PDF depoda yok, bağlantısı `kaynak` alanında.
   - `katAdlari`, `genelOnAdlar`: kullanıcının kenar çubuğu gruplarına göre,
   - `tarama.yasak`: soyadı, kurum alan adı, her bilgisayardaki kullanıcı adı gibi açık depoya asla girmemesi gereken sözcükler.
 

@@ -1,6 +1,6 @@
 {
   "name": "ofis-cekirdek",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Claude Code oturumlarını oda ve masa olarak gösteren yerel pano",
   "private": true,
   "license": "MIT",

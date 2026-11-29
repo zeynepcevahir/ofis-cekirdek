@@ -161,6 +161,14 @@ await dene('tarama: genel kullanıcı klasörleri ve düz yazı yanlış alarm v
   const b = await taraMetin(`public static void; shared memory\nlook at this dot product\ntakip et bir nokta var\n${adresler}\n`, { odalar });
   return b.length === 0;
 });
+await dene('tarama: depoAdresi CI rozeti yolunu muaf tutar, başka alt yolu tutmaz', async () => {
+  const adres = 'https://github.com/masalkuzgun/deneme';
+  const kisi = { tarama: { yasak: [SOYAD], depoAdresi: adres } };
+  const rozet = `[![Testler](${adres}/actions/workflows/test.yml/badge.svg)](${adres}/actions/workflows/test.yml)`;
+  const temiz = await taraMetin(rozet + '\n', { kisi });
+  const alt = await taraMetin(`${adres}/actions-x ${adres}/alt\n`, { kisi });
+  return temiz.length === 0 && alt.length >= 1;
+});
 await dene('tarama: düzenli ifade kaynağı kullanıcı yolu sayılmaz', async () => {
   const b = await taraMetin(`const re = /${ters}/Users${ters}/[^/]+/;\n`, {}, 'kod.mjs');
   return !turler(b).includes('kullanıcı yolu');
