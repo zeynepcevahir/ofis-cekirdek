@@ -1,12 +1,12 @@
 {
   "name": "ofis-cekirdek",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Claude Code oturumlarını oda ve masa olarak gösteren yerel pano",
   "private": true,
   "license": "MIT",
   "engines": { "node": ">=20" },
   "scripts": {
     "start": "node sunucu.mjs",
-    "test": "node araclar/devir-testi.mjs && node araclar/aktarim-testi.mjs && node araclar/kitaplik-testi.mjs && node araclar/arayuz-testi.mjs"
+    "test": "node araclar/devir-testi.mjs && node araclar/aktarim-testi.mjs && node araclar/kitaplik-testi.mjs && node araclar/arayuz-testi.mjs && node araclar/gunluk-testi.mjs && node araclar/yolda-testi.mjs"
   }
 }

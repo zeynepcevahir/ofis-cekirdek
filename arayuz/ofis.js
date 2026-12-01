@@ -253,6 +253,12 @@ function bugunCiz() {
     (sira.length ? `<ul>${sira.map(soruSatiri).join('')}</ul>` : '<p class="kutu-not">Açıkça karar bekleyen soru yok.</p>')
     + (belki.length ? `<details class="belki-liste"${belkiAcik ? ' open' : ''}><summary>Belki soru · ${belki.length} <span class="soluk">(son mesajı soru gibi bitiyor)</span></summary><ul>${belki.map(soruSatiri).join('')}</ul></details>` : ''), 'sira') : '';
   $('#bugun').innerHTML = [
+    bugunUcIs(),
+    docentlikSatiri(),
+    kararKutusu(yakinTarihler),
+    haftaSeridi(),
+    temasKutusu(),
+    yoldaKutusu(),
     (() => {
       const odak = [...odakOdalar].map(id => o.find(x => x.id === id)).filter(Boolean);
       if (!odak.length) return `<div class="kutu odak bos-odak"><h4>Bugünün odağı</h4><p class="kutu-not">Bir odaya tıklayıp çekmecedeki <b>☆ Odağa al</b> ile en çok 3 proje seç; burada ve "Sıra sende"de öne çıkarlar.</p></div>`;
@@ -288,6 +294,156 @@ function bugunCiz() {
       </details>`;
     })(),
   ].join('');
+}
+// --- Karar kutusu (29.11): bütün odalarda senin kararını bekleyen işler tek listede ---
+// Kaynak durum dosyalarıdır (topla.mjs → kararOku): yöneticinin yazdığı "- [ ] karar · 10 dk · soru · bekleyen iş" satırları
+// kesin karardır; eski serbest satırlardan (Hoca / uzman / karar / onay geçen açık işler) çıkarılanlar "tahmin"dir.
+// Sıra: kesin kararı olan oda önce, sonra son tarihi yakın, sonra odaktaki, sonra kararı çok olan.
+let kararAcik = null;
+document.addEventListener('click', e => { const s = e.target.closest?.('details.karar > summary'); if (s) kararAcik = !s.parentElement.open; });
+const KARAR_GORUNEN = 4;
+function kararKutusu(yakinTarihler) {
+  const odalar = veri.odalar.map(x => {
+    const acik = (x.durum?.isler ?? []).filter(i => !i.bitti && (i.karar || i.seniBekler));
+    return { x, kesin: acik.filter(i => i.karar), tahmin: acik.filter(i => !i.karar) };
+  }).filter(r => r.kesin.length || r.tahmin.length);
+  if (!odalar.length) return '';
+  odalar.sort((a, b) => (b.kesin.length > 0) - (a.kesin.length > 0)
+    || (yakinTarihler.get(a.x.id) ?? 99) - (yakinTarihler.get(b.x.id) ?? 99)
+    || odakOdalar.has(b.x.id) - odakOdalar.has(a.x.id)
+    || (b.kesin.length + b.tahmin.length) - (a.kesin.length + a.tahmin.length));
+  const kesinSay = odalar.reduce((t, r) => t + r.kesin.length, 0);
+  const toplam = odalar.reduce((t, r) => t + r.kesin.length + r.tahmin.length, 0);
+  const dk = odalar.reduce((t, r) => t + r.kesin.reduce((u, i) => u + (i.karar.dk ?? 0), 0), 0);
+  const ozet = `${odalar.length} odada ${toplam} iş senin kararını ya da onayını bekliyor`
+    + (kesinSay ? ` · ${kesinSay} tanesi karar satırı${dk ? `, toplam ≈ ${dk} dk` : ''}` : '');
+  const satir = i => i.karar
+    ? `<li class="karar-kesin"><span class="karar-dk">${i.karar.dk ? `${i.karar.dk} dk` : 'karar'}</span> ${kacis(i.karar.soru)}${i.karar.engel ? ` <span class="karar-engel">→ bekleyen: ${kacis(i.karar.engel)}</span>` : ''}</li>`
+    : `<li class="karar-tahmin">${kacis(i.metin)}</li>`;
+  const oda = ({ x, kesin, tahmin }) => {
+    const hepsi = [...kesin, ...tahmin], ilk = hepsi.slice(0, KARAR_GORUNEN), kalan = hepsi.length - ilk.length;
+    const g = yakinTarihler.get(x.id);
+    return `<li class="karar-oda" style="--kat:${katRengi(x.kat)}">
+      <div><button type="button" class="oda-ac" data-oda="${kacis(x.id)}" title="Odanın durumunu aç">${kacis(x.ad)}</button>
+        <span>${hepsi.length}${g !== undefined ? ` · ${g < 0 ? `${-g} gün geçti` : g === 0 ? 'bugün teslim' : `${g} gün kaldı`}` : ''}${odakOdalar.has(x.id) ? ' · ★' : ''}</span></div>
+      <ul>${ilk.map(satir).join('')}${kalan ? `<li class="karar-tahmin">+${kalan} daha (odanın panelinde)</li>` : ''}</ul></li>`;
+  };
+  const acik = kararAcik ?? kesinSay > 0;
+  return `<details class="kutu karar"${acik ? ' open' : ''}><summary><h4>Karar kutusu</h4> <span class="kutu-not">${ozet}</span></summary>
+    <p class="kutu-not">Soluk satırlar durum dosyalarından tahmin edildi; yöneticiler kararı <code>- [ ] karar · 10 dk · soru · bekleyen iş</code> diye yazdıkça liste kesinleşir.</p>
+    <ul class="karar-liste">${odalar.map(oda).join('')}</ul></details>`;
+}
+// --- Doçentlik satırı (30.11): Kitaplık'ın ÜAK hesabı + 05 Doçentlik uzmanının zorunlu koşulları (sunucu → yolda.mjs).
+// Başlıkta yalnız kesin puan; koşullu/teyit bekleyen puan ayrı. Tamamlanmamış koşullar her zaman görünür.
+let docentlikAcik = false;
+document.addEventListener('click', e => { const s = e.target.closest?.('details.docentlik > summary'); if (s && !e.target.closest('.oda-ac')) docentlikAcik = !s.parentElement.open; });
+function docentlikSatiri() {
+  const d = veri.docentlik; if (!d || (d.kesin == null && !d.kosulSayisi)) return '';
+  const oda = veri.odalar.find(x => /do[cç]entlik/i.test(x.ad));
+  const ad = oda ? `<button type="button" class="oda-ac" data-oda="${kacis(oda.id)}" title="Odanın durumunu aç">Doçentlik</button>` : '<b>Doçentlik</b>';
+  const ek = Number.isFinite(d.toplam) && Number.isFinite(d.kesin) && d.toplam > d.kesin ? ` <span class="soluk">(+${d.toplam - d.kesin} koşullu)</span>` : '';
+  const kosul = d.kosulVar ? ` · koşullar ${d.tamam}/${d.kosulSayisi}` : ' · zorunlu koşullar bilinmiyor';
+  const eksik = d.eksik.length
+    ? `<ul class="doc-eksik">${d.eksik.map(k => `<li class="kosul-${kacis(k.durum)}"${k.detay ? ` title="${kacis(k.detay)}"` : ''}><b>${k.durum === 'eksik' ? 'eksik' : '?'}</b> ${kacis(k.ad)}${k.detay ? ` <small>${kacis(k.detay)}</small>` : ''}</li>`).join('')}</ul>`
+    : d.kosulVar ? '<p class="kutu-not">Zorunlu koşulların hepsi tamam görünüyor.</p>' : '<p class="kutu-not turuncu-yazi">Zorunlu koşul listesi yok ya da okunamadı (docentlik.json → kosullar); eksikler bilinmiyor.</p>';
+  return `<details class="kutu docentlik"${docentlikAcik ? ' open' : ''}><summary><h4>${ad}</h4> <span class="kutu-not">kesin <b>${d.kesin ?? '?'}</b> puan${ek}${kosul}${d.eksik.length ? ` · eksik: ${kacis(d.eksik.map(k => k.ad.replace(/\s*\(.*\)$/, '')).join(', '))}` : ''}</span></summary>
+    ${eksik}<p class="kutu-not">Kaynak: Kitaplık'ın ÜAK hesabı ve 05 Doçentlik'in <code>docentlik.json</code> dosyası${d.guncellendi ? ` (${kacis(d.guncellendi)})` : ''}. Eşik ve koşulları uzman oturumu denetler; pano yalnız gösterir.${d.hata ? ` <span class="turuncu-yazi">${kacis(d.hata)}</span>` : ''}</p></details>`;
+}
+// --- Yolda (30.11): gönderilmiş, yayımlanmamış çalışmalar; durum dosyalarındaki "- [ ] yolda · evre · yer · gönderim
+// YYYY-AA-GG · haber YYYY-AA-GG · ÜAK 2-a 20 · ad" satırları. 60 gündür haber yoksa "editöre yaz".
+function yoldaSatiri(y) {
+  const o = veri.odalar.find(x => x.id === y.oda);
+  const odaBtn = o ? `<button type="button" class="oda-ac" data-oda="${kacis(o.id)}" title="${kacis(o.ad)}">${kacis(o.kisaAd || o.ad.replace(/^Akademik · /, ''))}</button>` : '';
+  const sure = y.sessiz != null ? (y.sessiz === 0 ? (y.sonOlay === 'haber' ? 'bugün haber' : 'bugün gönderildi') : `${y.sessiz} gün önce ${y.sonOlay === 'haber' ? 'haber' : 'gönderildi'}`) : 'tarih yok';
+  return `<li class="yolda-is${y.uyari ? ' yolda-uyari' : ''}" style="--kat:${o ? katRengi(o.kat) : '#8a8378'}">
+    <span class="yolda-evre">${kacis(y.evre)}</span> <b>${kacis(y.ad || '(adsız)')}</b>${y.yer ? ` <span class="soluk">· ${kacis(y.yer)}</span>` : ''}
+    <span class="yolda-sure">${odaBtn}${odaBtn ? ' · ' : ''}${kacis(sure)}${y.uak ? ` · ÜAK ${kacis(y.uak.madde)} → ${y.uak.puan} puan` : ''}${y.uyari ? ` · <b class="turuncu-yazi">${kacis(y.uyari)}</b>` : ''}${y.hatalar?.length ? `<br><span class="turuncu-yazi">satırı düzelt: ${kacis(y.hatalar.join('; '))}</span>` : ''}</span></li>`;
+}
+window.ofisYolda = () => ({ liste: veri?.yolda ?? [], satir: yoldaSatiri });
+function yoldaKutusu() {
+  const l = veri.yolda ?? [];
+  if (!l.length) return '';
+  const uyari = l.filter(y => y.uyari).length;
+  const puan = l.reduce((t, y) => t + (y.uak?.puan ?? 0), 0);
+  return `<div class="kutu yolda"><h4>Yolda · ${l.length}</h4><p class="kutu-not">Gönderilmiş, henüz yayımlanmamış çalışmalar${puan ? ` · kabul edilirse ≈ ${puan} ÜAK puanı` : ''}${uyari ? ` · <b class="turuncu-yazi">${uyari} tanesinde 60 gündür haber yok</b>` : ''}.</p><ul>${l.map(yoldaSatiri).join('')}</ul></div>`;
+}
+// --- Bugün 3 iş (30.11): sunucunun seçtiği adaylardan (gunluk.mjs → bugun3) ilk üçü. "Geç" denen iş bugün için
+// gizlenir ve yerine sıradaki aday gelir (bu tarayıcıda; ertesi gün liste sıfırlanır).
+let bugunGecilen = { gun: '', anahtarlar: [] };
+try { const b = JSON.parse(localStorage.getItem('ofis-bugun-gecilen') ?? 'null'); if (b && typeof b.gun === 'string' && Array.isArray(b.anahtarlar)) bugunGecilen = b; } catch {}
+const BUGUN_TUR = { bugun: 'bugün', geciken: 'gecikti', teslim: 'teslim', karar: 'karar', yolda: 'yolda', temas: 'öğrenci', odak: 'odak', devam: 'devam' };
+function bugunUcIs() {
+  const gun = yerelGun(new Date());
+  if (bugunGecilen.gun !== gun) bugunGecilen = { gun, anahtarlar: [] };
+  const hepsi = veri.bugun3 ?? [];
+  if (!hepsi.length) return '';
+  const l = hepsi.filter(a => !bugunGecilen.anahtarlar.includes(a.anahtar)).slice(0, 3);
+  const satir = (a, i) => {
+    const o = a.oda ? veri.odalar.find(x => x.id === a.oda) : null;
+    return `<li class="bugun3-is bugun3-${kacis(a.tur)}" style="--kat:${o ? katRengi(o.kat) : '#8a8378'}"><span class="bugun3-no">${i + 1}</span>
+      <div><span class="bugun3-tur">${kacis(BUGUN_TUR[a.tur] ?? a.tur)}</span> ${kacis(a.metin)}
+      <small>${o ? `<button type="button" class="oda-ac" data-oda="${kacis(o.id)}" title="Odanın durumunu aç">${kacis(o.kisaAd || o.ad.replace(/^Akademik · /, ''))}</button> · ` : ''}${kacis(a.neden ?? '')}</small></div>
+      <button type="button" class="bugun3-gec" data-anahtar="${kacis(a.anahtar)}" title="Bugün için listeden kaldır; yerine sıradaki gelir" aria-label="${kacis(`${i + 1}. işi geç`)}">geç</button></li>`;
+  };
+  const gecilen = bugunGecilen.anahtarlar.length;
+  return `<div class="kutu bugun3"><h4 tabindex="-1">Bugün 3 iş</h4>${l.length ? `<ol>${l.map(satir).join('')}</ol>` : '<p class="kutu-not">Bugünlük öneri kalmadı.</p>'}
+    <p class="kutu-not">Ofis'in önerisi: bugünkü ve geciken tarihler, yaklaşan teslimler, kararlar, editöre yazılacaklar, sessiz öğrenciler, odak ve dün kaldığın yer.${gecilen ? ` <button type="button" class="bugun3-sifirla">geçilen ${gecilen} işi geri getir</button>` : ''}</p></div>`;
+}
+document.addEventListener('click', e => {
+  const g = e.target.closest?.('.bugun3-gec, .bugun3-sifirla'); if (!g) return;
+  const gun = yerelGun(new Date());
+  if (bugunGecilen.gun !== gun) bugunGecilen = { gun, anahtarlar: [] };
+  if (g.classList.contains('bugun3-sifirla')) bugunGecilen.anahtarlar = [];
+  else if (!bugunGecilen.anahtarlar.includes(g.dataset.anahtar)) bugunGecilen.anahtarlar.push(g.dataset.anahtar);
+  depola('ofis-bugun-gecilen', bugunGecilen);
+  const kutu = document.querySelector('#bugun .kutu.bugun3');
+  if (kutu) {
+    const yeni = document.createElement('div'); yeni.innerHTML = bugunUcIs(); kutu.replaceWith(...yeni.childNodes);
+    (document.querySelector('#bugun .kutu.bugun3 .bugun3-gec') ?? document.querySelector('#bugun .kutu.bugun3 h4'))?.focus();
+  }
+});
+// --- Danışmanlık izi (30.11): durum dosyalarındaki "son temas · Ad: tarih" ve "sonraki görüşme · Ad: tarih" satırları.
+// 14 gündür temas yoksa "sessiz", görüşme günü geçip temas yazılmadıysa "görüşme geçti".
+const TEMAS_ETIKET = { gecti: 'görüşme geçti', sessiz: 'sessiz', bilinmiyor: 'tarih okunamadı', planli: 'görüşme planlı', tamam: 'yakın temas' };
+function temasKutusu() {
+  const l = veri.temas ?? [];
+  if (!l.length) return '';
+  const dikkat = l.filter(t => ['gecti', 'sessiz', 'bilinmiyor'].includes(t.durum)).length;
+  const satir = t => {
+    const o = veri.odalar.find(x => x.id === t.oda);
+    const odaBtn = o ? `<button type="button" class="oda-ac" data-oda="${kacis(o.id)}" title="${kacis(o.ad)}">${kacis(o.kisaAd || o.ad)}</button>` : '';
+    const bilgi = [t.sonTemas ? `son temas ${t.sessizGun === 0 ? 'bugün' : `${t.sessizGun} gün önce`}` : null,
+      t.sonraki ? (t.sonrakiGun > 0 ? `görüşme ${t.sonrakiGun} gün sonra` : t.sonrakiGun === 0 ? 'görüşme bugün' : `görüşme ${t.sonraki}`) : null].filter(Boolean).join(' · ');
+    return `<li class="temas-${kacis(t.durum)}" style="--kat:${o ? katRengi(o.kat) : '#8a8378'}"><span class="temas-durum">${kacis(TEMAS_ETIKET[t.durum] ?? t.durum)}</span> <b>${kacis(t.ad || 'Öğrenci')}</b> <small>${odaBtn}${odaBtn && bilgi ? ' · ' : ''}${kacis(bilgi)}${t.hatali ? ' · <span class="turuncu-yazi">bir tarih okunamadı ya da ileri tarihli; satırı düzelt</span>' : ''}</small></li>`;
+  };
+  return `<div class="kutu temas"><h4>Danışmanlık izi · ${l.length}</h4><p class="kutu-not">${dikkat ? `<b class="turuncu-yazi">${dikkat} öğrenciye bakmak gerek.</b> ` : ''}Oda yöneticisi durum dosyasına <code>son temas · Ad: 2026-11-19</code> ve <code>sonraki görüşme · Ad: 2026-12-05</code> yazar.</p><ul>${l.map(satir).join('')}</ul></div>`;
+}
+// --- Bu hafta (30.11): bugünden başlayan 7 gün; takvim.md, son tarihler, tarihli işler ve metinden tahmin edilen
+// tarihler (topla.mjs → takvim.mjs). Geçmiş 14 günde kalan kesin kayıtlar "Geciken" sütununda.
+const yerelGun = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+function haftaSeridi() {
+  const kayit = veri.takvim ?? [];
+  const bugun = new Date(); bugun.setHours(0, 0, 0, 0);
+  const gunler = Array.from({ length: 7 }, (_, i) => { const d = new Date(bugun); d.setDate(d.getDate() + i); return d; });
+  const bugunD = yerelGun(bugun), sonD = yerelGun(gunler[6]);
+  const gecikenler = kayit.filter(k => k.kaynak !== 'tahmin' && (k.bitis ?? k.tarih) < bugunD);
+  if (!kayit.some(k => (k.bitis ?? k.tarih) >= bugunD && k.tarih <= sonD) && !gecikenler.length) return '';
+  const odaAdi = id => { const o = veri.odalar.find(x => x.id === id); return o ? (o.kisaAd || o.ad.replace(/^Akademik · /, '')) : ''; };
+  const satir = k => {
+    const o = k.oda ? veri.odalar.find(x => x.id === k.oda) : null;
+    const etiket = k.kaynak === 'sontarih' ? '<span class="hafta-teslim" title="odanın son tarihi">teslim</span> ' : '';
+    const ad = o ? `<button type="button" class="oda-ac" data-oda="${kacis(o.id)}" title="${kacis(o.ad)}">${kacis(odaAdi(o.id))}</button> ` : '';
+    return `<li class="hafta-${k.kaynak}" style="--kat:${o ? katRengi(o.kat) : '#8a8378'}" title="${kacis(k.metin)}${k.kaynak === 'tahmin' ? ' (metinden tahmin edilen tarih)' : ''}">${ad}${etiket}${kacis(k.metin)}</li>`;
+  };
+  const sutun = (baslik, sinif, liste) => `<div class="hafta-gun ${sinif}"><h5>${baslik}</h5>${liste.length ? `<ul>${liste.map(satir).join('')}</ul>` : '<p class="kutu-not">—</p>'}</div>`;
+  const GUN = ['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'];
+  return `<div class="kutu hafta"><h4>Bu hafta</h4>
+    <p class="kutu-not">Takvim, son tarihler ve tarihli işler; soluk olanlar metinden tahmin edildi. Ortak tarih <code>takvim.md</code>'ye, odanın tarihli işi durum dosyasına <code>- [ ] 2026-12-03 · iş</code> diye yazılır.</p>
+    <div class="hafta-izgara">${gecikenler.length ? sutun('Geciken', 'geciken', gecikenler) : ''}${gunler.map((d, i) => {
+      const gd = yerelGun(d);
+      const o = kayit.filter(k => k.tarih <= gd && (k.bitis ?? k.tarih) >= gd);
+      return sutun(i === 0 ? `Bugün · ${d.getDate()}` : `${GUN[d.getDay()]} ${d.getDate()}`, `${i === 0 ? 'bugun' : ''}${[0, 6].includes(d.getDay()) ? ' haftasonu' : ''}`, o);
+    }).join('')}</div></div>`;
 }
 // Bakım kutusu: kullanıcı açıp kapatmadıkça bellek durumuna göre (null); yalnız elle tıklama kaydedilir
 // (innerHTML ile "open" doğan kutu da toggle olayı verir, onu kullanıcı kararı sanmamak için).
@@ -447,6 +603,7 @@ function odakYolu(el) {
   // Devir listesi yenilenince sırası değişebilir; satırı ve düğmesini not kimliğinden bul.
   if (el.dataset?.not) return { alan: alan.id, not: el.dataset.not, sinif: el.classList.contains('devir-yeniden') ? 'devir-yeniden' : 'satir-ac' };
   if (el.matches('.devir-notlari > summary')) return { alan: alan.id, devirBasligi: true };
+  if (el.matches('.bugun3-gec')) return { alan: alan.id, bugun3: el.dataset.anahtar };
   const yol = [];
   for (let e = el; e !== alan; e = e.parentElement) yol.unshift([...e.parentElement.children].indexOf(e));
   return { alan: alan.id, yol, id: el.dataset?.id ?? el.dataset?.oda ?? null };
@@ -455,6 +612,7 @@ function yoldanBul(y) {
   if (!y) return null;
   let e = document.getElementById(y.alan);
   if (y.devirBasligi) return e?.querySelector('.devir-notlari > summary');
+  if (y.bugun3) return e?.querySelector(`.bugun3-gec[data-anahtar="${CSS.escape(y.bugun3)}"]`) ?? e?.querySelector('.kutu.bugun3 h4');
   if (y.not) {
     const sec = `[data-not="${CSS.escape(y.not)}"]`;
     return e?.querySelector(`.${y.sinif}${sec}`) ?? e?.querySelector(`.satir-ac${sec}`) ?? e?.querySelector('.devir-notlari > summary');
@@ -468,7 +626,7 @@ $('#cekmece').addEventListener('input', e => {
   if (e.target.value.trim()) notTaslak.set(f.dataset.id, e.target.value); else notTaslak.delete(f.dataset.id);
 });
 function cekmeceKapat() {
-  $('#cekmece').hidden = true; arkaEtkisiz();
+  $('#cekmece').hidden = true; arkaEtkisiz(); window.ofis3bSec?.(null);
   const o = cekmeceOncekiOdak; cekmeceOncekiOdak = null;
   if (o?.el.isConnected) o.el.focus();
   else yoldanBul(o?.yol)?.focus();
@@ -501,6 +659,7 @@ function cekmeceAc(id, { yenile = false } = {}) {
   // panelin kendi düğmeleri (odak, evre, not) aynı odayı yeniden çizer; kaynak (hangi dal açtı) korunur
   if (!yenile && ($('#cekmece').hidden || cekmeceOdasi !== id)) cekmeceKaynak = id;
   cekmeceOdasi = id;
+  if (!yenile) window.ofis3bSec?.(id); // 3B'de bu oda vurgulansın
   // 3B alt not çubuğu da bu odayı seçsin
   const sec = document.querySelector('.yonetici-cubugu select[name=oda]');
   if (sec && [...sec.options].some(x => x.value === id)) sec.value = id;
@@ -591,7 +750,7 @@ $('#cekmece').addEventListener('click', e => {
     odakOdalar.add(id);
   }
   depola('ofis-odak-odalar', [...odakOdalar]);
-  yerelKarar('odak', { odalar: [...odakOdalar] }); // bütün tarayıcılarda ve telefonda ortak
+  yerelKarar('odak', { odalar: [...odakOdalar] }).then(() => yukle(true)); // bütün tarayıcılarda ve telefonda ortak; "Bugün 3 iş" yenilensin
   hepsiniCiz(); cekmeceAc(id);
   $('#cekmece button.odak-dugme')?.focus({ preventScroll: true }); // odak düğmede kalsın (× düğmesine atlamasın)
 });
@@ -629,6 +788,8 @@ $('#cekmece').addEventListener('submit', async e => {
   const s = $('#not-sonuc'); if (s) s.textContent = `Not düşüldü: ${j.dosya}`;
   // Yanlış odaya ya da yazım hatasıyla düştüyse 6 sn içinde geri alınabilir (yalnız okunmamış o satır silinir).
   const oda = f.dataset.id;
+  // Yinelenen istek (ilk yanıt kaybolmuştu): sunucu satırı saklamaz, geri alma sunulmaz (not çekmecede görünür)
+  if (!j.satir) { bildirimGoster('Not zaten düşülmüştü'); return; }
   bildirimGoster('Not düşüldü', 'Geri al', async () => {
     try { const g = await postla('not-geri', { oda, satir: j.satir }); bildirimGoster(g?.iptal ? `Geri alma istendi (${j.tekKip ? 'ana bilgisayar' : "Windows Ofis'i"} uygulayacak)` : 'Not geri alındı'); if (await yukle(true) && !$('#cekmece').hidden) cekmeceAc(oda); }
     catch (h) { bildirimGoster(`Geri alınamadı: ${h.message}`); }
@@ -867,6 +1028,8 @@ $('#bugun').addEventListener('click', e => {
   if (oda) { e.stopPropagation(); cekmeceAcKapa(oda.dataset.oda); return; }
   const li = e.target.closest('li[data-id]'); if (li) cekmeceAcKapa(li.dataset.id);
 });
+// Kitaplık'taki Yolda rafının oda düğmesi (#bina içinde; oda kartı dinleyicisi .oda-ac'ı tanımaz)
+$('#bina').addEventListener('click', e => { const b = e.target.closest('.kitaplik button.oda-ac'); if (b) { e.stopPropagation(); cekmeceAcKapa(b.dataset.oda); } }, true);
 $('#kapat').addEventListener('click', cekmeceKapat);
 // Panelin dışında boş bir yere tıklamak paneli kapatır (28.11). Başka odaya/dala/karta, düğmeye, bağlantıya, forma,
 // 3B sahneye ve ağaç çizimine (sürükleyerek kaydırma) tıklamak sayılmaz; yazı seçerken de kapanmaz.

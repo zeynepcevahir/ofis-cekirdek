@@ -1,8 +1,10 @@
 {
-  "_aciklama": "Örnek kişisel ayar dosyası. Kendi Ofis'inizde bunu kisi.json adıyla kopyalayıp doldurun; kisi.json açık depoya girmez. Göreli yollar Ofis klasörüne göredir. Bilgisayarlar: 'iki' (varsayılan) Windows ana, Mac acil durum. 'tek' bu bilgisayarı ana yapar ve devri kapatır.",
+  "_aciklama": "Örnek kişisel ayar dosyası. Kendi Ofis'inizde bunu kisi.json adıyla kopyalayıp doldurun; kisi.json açık depoya girmez. Göreli yollar Ofis klasörüne göredir. Bilgisayarlar: 'iki' (varsayılan) Windows ana, Mac acil durum. 'tek' tek bir yazıcıyla çalışır: tekYazici ('windows' ya da 'mac') zorunludur; seçilen bilgisayar ortak dosyaları yazar, öbürü devir notu bırakır.",
   "ad": "Ayşe",
   "hitap": "Ayşe Hoca",
   "bilgisayarlar": "iki",
+  "tekYazici": null,
+  "tekDevral": null,
   "yollar": {
     "masaustu": "",
     "site": "ornek/site"

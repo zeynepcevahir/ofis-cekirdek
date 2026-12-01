@@ -16,13 +16,15 @@ import fs from 'node:fs';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { topla, ornekYaz, gelenYolu, bellekAyarla, EVRELER, AGAC, durumEvresi } from './topla.mjs';
+import { topla, ornekYaz, gelenYolu, gelenYazimDenetle, bellekAyarla, EVRELER, AGAC, durumEvresi } from './topla.mjs';
 import { bellekOlc } from './bellek.mjs';
-import { MAC, ANA_BILGISAYAR, TEK_BILGISAYAR, YEREL, atomikYaz, jsonOku, yerelYol, ortakYazabilir, yazmaEngeli, tekKipUyarisi, acilisBeklemesiBaslat, turNabzi } from './makine.mjs';
+import { MAC, ANA_BILGISAYAR, TEK_BILGISAYAR, YEREL, atomikYaz, kosulluYaz, jsonOku, yerelYol, ortakYazabilir, yazmaEngeli, tekKipUyarisi } from './makine.mjs';
 import { vekilOnerisi } from './vekil.mjs';
 import { KISI } from './kisi.mjs';
 import { kitaplikVerisi, kapakYolu } from './kitaplik.mjs';
-import { devirTuru, devirDurumu, devirNotuKimligi, macNotuDus, macNotuGeriAl, macNotuYenidenGonder, gelenSatiriEkle } from './devir.mjs';
+import { docentlikOzeti } from './yolda.mjs';
+import { bugunAdaylari } from './gunluk.mjs';
+import { devirTuru, devirDurumu, devirNotuKimligi, macNotuDus, macNotuGeriAl, macNotuYenidenGonder, gelenSatiriEkle, devirIstegi, istekKimligi, istekSonucu, istekSonucuYaz } from './devir.mjs';
 
 const KOK = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.OFIS_PORT ?? 3737);
@@ -60,6 +62,16 @@ function gecmisiKirp() {
 }
 gecmisiKirp();
 setInterval(gecmisiKirp, 24 * 3600 * 1000);
+// Genel CLAUDE.md, OneDrive'daki ortak kural dosyalarından üretilir (claude-md.mjs): açılışta ve 10 dakikada bir.
+// Yalnız kişisel Ofis'te (KURALLAR-genel.md varsa): açık sürümde (ofis-cekirdek) ve testlerin geçici kopyalarında çalışmaz.
+let claudeMdUret = null;
+if (fs.existsSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'KURALLAR-genel.md'))) { try { ({ claudeMdUret } = await import('./claude-md.mjs')); } catch {} }
+const claudeMdTazele = () => { if (!claudeMdUret) return; try { const r = claudeMdUret(); if (r.durum !== 'güncel') console.log(`CLAUDE.md: ${r.durum}${r.neden ? ` (${r.neden})` : ''}`); } catch (h) { console.log(`CLAUDE.md üretilemedi: ${h.message}`); } };
+claudeMdTazele(); setInterval(claudeMdTazele, 10 * 60 * 1000);
+// Haftalık özet (haftalik.mjs): her gün işlerin anlık görüntüsü, Cuma 16:00 sonrası kapanış özeti. Yalnız ortak dosyaları
+// yazabilen bilgisayarda (Windows); modül yoksa (açık sürüm, test kopyası) atlanır.
+let haftalikTur = null;
+try { ({ haftalikTur } = await import('./haftalik.mjs')); } catch {}
 
 // --- Windows bildirimi: bir oturum cevabını beklemeye başlayınca (sayfa kapalı olsa da) ---
 // Tarayıcı bildirimleri Claude uygulamasının içindeki tarayıcıda çalışmadığı için bildirimi sunucu gösterir
@@ -84,11 +96,12 @@ function odakYaz(odalar) {
   const gecerli = new Set(eslemeOku().odalar.filter(o => !o.gizli).map(o => o.id));
   const temiz = [...new Set(odalar.map(String))].filter(id => gecerli.has(id)).slice(0, 3);
   const a = ayarOku(); a.odak = temiz; ayarYaz(a);
+  onbellek = null; // "Bugün 3 iş" odağa bakar: bir sonraki istekte yeniden hesaplansın
   return [200, { odak: temiz }];
 }
 // Akademik ağaç: bir çalışmanın evresini elle değiştir (yalnız 03 katındaki odalar). veri/agac.json
 function evreYaz(odaId, evre) {
-  if (!ortakYazabilir()) return [409, { hata: TEK_BILGISAYAR ? yazmaEngeli() ?? tekKipUyarisi() : "Evre yalnız Windows'taki Ofis'ten değiştirilir (veri/agac.json'u tek bilgisayar yazar)." }];
+  if (!ortakYazabilir()) return [409, { hata: yazmaEngeli() ?? (TEK_BILGISAYAR ? tekKipUyarisi() : "Evre yalnız Windows'taki Ofis'ten değiştirilir (veri/agac.json'u tek bilgisayar yazar).") }];
   const oda = eslemeOku().odalar.find(o => o.id === odaId && !o.gizli && o.kat === '03');
   if (!oda) return [404, { hata: 'Akademik katta böyle bir oda yok.' }];
   if (!EVRELER.includes(evre)) return [400, { hata: 'Geçersiz evre.' }];
@@ -173,27 +186,31 @@ function bildirimKontrol(v) {
 // Devir şeridi verisi okunamazsa pano ve bildirimler yine çalışır (şerit gizlenir).
 function devirGuvenli() { try { return devirDurumu(); } catch (h) { console.error('devir durumu okunamadı:', h.message); return null; } }
 // Dakikada bir: belleği ölç, veriyi topla, hatırlatmaları denetle; her 5. turda hangi odalarda iş döndüğünü geçmişe yaz.
+// Toplanan veriye eklenenler (iki yolda da: dakikalık tur ve /veri.json): doçentlik satırı (yolda.mjs; Kitaplık
+// okunamazsa satır çıkmaz), Bugün 3 iş (gunluk.mjs), Mac'te vekil önerisi. Biri düşerse veri toplama düşmez.
+function docentlikEkle(v) { try { v.docentlik = docentlikOzeti(kitaplikVerisi()); } catch (h) { v.docentlik = null; console.error('doçentlik özeti:', h.message); }
+  // Bugün 3 iş (gunluk.mjs): odak listesi sunucuda (ayarlar.json); hata panoyu düşürmez
+  try { v.bugun3 = bugunAdaylari(v, { odak: ayarOku().odak ?? [] }); } catch (h) { v.bugun3 = []; console.error('bugün 3 iş:', h.message); }
+  // Vekil önerisi (Mac): dakikalık turda ve /veri.json yeniden toplamasında aynı
+  if (!ANA_BILGISAYAR) try { const o = vekilOnerisi(v); v.vekilOnerisi = { ac: o.ac.map(x => ({ odaId: x.odaId, baslik: x.baslik, dk: x.dk })), cikar: o.cikar }; } catch (h) { console.error('vekil önerisi:', h.message); }
+}
 let tur = 0, turSuruyor = false;
 async function dakikalik() {
-  // Uyku dönüşü: iki tur arası beklenenden çok uzunsa tek kipte açılış beklemesi yeniden başlar (makine.mjs → turNabzi).
-  if (turNabzi()) console.log('uykudan dönüş: öbür bilgisayarın nabzı bekleniyor');
-  if (turSuruyor) return; // uyku dönüşü ya da yavaş ölçümde iki tur üst üste binmesin
+  if (turSuruyor) return; // yavaş ölçümde iki tur üst üste binmesin
   turSuruyor = true;
   try {
     bellekAyarla(await bellekOlc()); // ~1 sn, arka planda (PowerShell / ps); ölçülemezse eski ölçüm kalır
     const v = topla();
     // Her kipte özet yaz; devir notlarını kip ve nabza göre işle (devir.mjs).
     try { devirTuru(v); } catch (h) { console.error('devir hatası:', h.message); }
-    v.devir = devirGuvenli(); v.kisi = { ad: String(KISI.ad ?? '') };
-    if (!ANA_BILGISAYAR) try { const o = vekilOnerisi(v); v.vekilOnerisi = { ac: o.ac.map(x => ({ odaId: x.odaId, baslik: x.baslik, dk: x.dk })), cikar: o.cikar }; } catch (h) { console.error('vekil önerisi:', h.message); }
+    v.devir = devirGuvenli(); v.kisi = { ad: String(KISI.ad ?? '') }; docentlikEkle(v);
     onbellek = JSON.stringify(v); zaman = Date.now();
     if (tur++ % 5 === 0) ornekYaz(v);
     bildirimKontrol(v);
+    if (haftalikTur && ortakYazabilir()) try { haftalikTur(v, { yerel: YEREL, bildir: (b, m) => windowsBildirimi(b, m, `http://localhost:${PORT}/`) }); } catch (h) { console.error('haftalık özet:', h.message); }
   } catch (h) { console.error('dakikalık iş hatası:', h.message); }
   finally { turSuruyor = false; }
 }
-// Tek kip: ilk tur nabzı yazar; öbür bilgisayarın nabzı eşitlenene dek (birkaç dakika) ortak dosyalara yazılmaz (makine.mjs).
-acilisBeklemesiBaslat(); turNabzi();
 dakikalik();
 setInterval(dakikalik, 60 * 1000);
 
@@ -260,31 +277,43 @@ function notDus(odaId, metin, kimlik) {
   const ham = metin;
   const temiz = ham.replace(/\s+/g, ' ').trim().slice(0, 1000);
   if (!temiz) return [400, { hata: 'Not boş.' }];
+  // Yanıtı tarayıcıya ulaşmamış istek yeniden gönderilirse (aynı istek kimliği) ikinci kez yazılmaz: ilk sonuç döner.
+  // İlk istek devir kuyruğuna (askıdayken) ya da doğrudan gelen/'e (yazıcıyken) gitmiş olabilir; arada rol değişmiş olabilir.
+  const ik = istekKimligi(kimlik);
+  if (ik) {
+    const once = istekSonucu(ik, oda.id, temiz); if (once) return once;
+    const kuyrukta = devirIstegi(oda, temiz, ik); if (kuyrukta) return kuyrukta;
+  }
   // Ortak dosyaya yazma izni yoksa not paylaşıma bırakılır.
   const sonuc = gelenSatiriEkle(oda, temiz);
   onbellek = null; // bir sonraki istekte yeni not görünsün
-  return sonuc ? [200, { tamam: true, ...sonuc }] : macNotuDus(oda, temiz, kimlik, ham);
+  const cevap = sonuc ? [200, { tamam: true, ...sonuc }] : macNotuDus(oda, temiz, kimlik, ham);
+  if (ik && cevap[0] === 200 && sonuc) istekSonucuYaz(ik, oda.id, temiz, cevap); // devir kuyruğundaki not kendi kimliğiyle bulunur
+  return cevap;
 }
 // Yanlış düşülen notu geri al: yalnız o odanın dosyasındaki, henüz okunmamış ([ ]) birebir aynı son satır silinir.
 // Okuma ile yazma arasında dosya değiştiyse (yönetici o an düzenliyor, OneDrive eşitledi) yazılmaz: 409 döner.
 function notGeriAl(odaId, satir) {
-  if (!ANA_BILGISAYAR || (TEK_BILGISAYAR && devirNotuKimligi(satir))) { onbellek = null; return macNotuGeriAl(odaId, satir); }
+  // Devir kuyruğundaki not (askıdayken bırakılan; kipten bağımsız) kimliğiyle geri alınır
+  if (!ANA_BILGISAYAR || devirNotuKimligi(satir)) { onbellek = null; return macNotuGeriAl(odaId, satir); }
   if (!ortakYazabilir()) return [409, { hata: yazmaEngeli() ?? tekKipUyarisi() }];
   const oda = eslemeOku().odalar.find(o => o.id === odaId && !o.gizli);
   if (!oda?.durumDosyasi || !/^- \[ \] \d{4}-\d\d-\d\d \d\d:\d\d · /.test(String(satir ?? ''))) return [400, { hata: 'Geri alınamadı.' }];
   const dosya = path.join(KOK, gelenYolu(oda.durumDosyasi));
   let metin, once;
+  try { gelenYazimDenetle(dosya); } catch (h) { return h.code === 'ENOENT' ? [404, { hata: 'Not dosyası yok.' }] : [400, { hata: h.message }]; }
   try { once = fs.statSync(dosya); metin = fs.readFileSync(dosya, 'utf8'); } catch { return [404, { hata: 'Not dosyası yok.' }]; }
   const ayrac = metin.includes('\r\n') ? '\r\n' : '\n'; // elle Windows biçiminde kaydedilmiş dosya da olur
   const satirlar = metin.split(/\r?\n/);
   const i = satirlar.lastIndexOf(satir);
   if (i < 0) return [409, { hata: 'Not bulunamadı (okunmuş ya da değişmiş olabilir).' }];
   satirlar.splice(i, 1);
-  // Yazmadan hemen önce: değişme zamanı ve boyut okunduğu andaki gibi mi? (okunan metnin boyutu da tutmalı)
-  let simdi = null; try { simdi = fs.statSync(dosya); } catch {}
-  if (!simdi || simdi.mtimeMs !== once.mtimeMs || simdi.size !== once.size || Buffer.byteLength(metin, 'utf8') !== simdi.size)
-    return [409, { hata: 'Not dosyası bu arada değişti; geri alınmadı. Yeniden deneyin.' }];
-  atomikYaz(dosya, satirlar.join(ayrac));
+  // Değiştirmeden hemen önce içerik okunduğu andaki gibi mi? (makine.mjs → kosulluYaz: geçici dosya önce yazılır, içerik
+  // son anda yeniden karşılaştırılır). Okunan metnin boyutu da tutmalı (yarım okunmuş dosya).
+  const degisti = [409, { hata: 'Not dosyası bu arada değişti; geri alınmadı. Yeniden deneyin.' }];
+  if (Buffer.byteLength(metin, 'utf8') !== once.size) return degisti;
+  try { gelenYazimDenetle(dosya); } catch (h) { return [400, { hata: h.message }]; }
+  if (!kosulluYaz(dosya, satirlar.join(ayrac), metin)) return degisti;
   onbellek = null;
   return [200, { tamam: true }];
 }
@@ -299,10 +328,16 @@ async function isle(istek, yanit) {
     if (!guvenliIstek(istek)) return cevap(yanit, 403, { hata: 'Yalnız panonun kendi sayfasından.' });
     try {
       const g = await govdeOku(istek);
+      // Türler zorlanmaz, denetlenir: "false" yazısı bildirimleri açmasın. Hatalı alan varsa hiçbir ayar yazılmaz.
+      if (!g || typeof g !== 'object' || Array.isArray(g)) return cevap(yanit, 400, { hata: 'Ayar bir JSON nesnesi olmalı.' });
+      for (const alan of ['bildirim', 'dene'])
+        if (alan in g && typeof g[alan] !== 'boolean') return cevap(yanit, 400, { hata: `${alan} true ya da false olmalı.` });
+      if ('sessizDk' in g && !(typeof g.sessizDk === 'number' && Number.isFinite(g.sessizDk) && g.sessizDk >= 0))
+        return cevap(yanit, 400, { hata: 'sessizDk 0 ya da artı bir sayı olmalı.' });
       const a = ayarOku();
-      if ('bildirim' in g) a.bildirim = !!g.bildirim;
+      if ('bildirim' in g) a.bildirim = g.bildirim;
       // Odak modu: g.sessizDk dakika boyunca bildirim yok (0 → kapat)
-      if ('sessizDk' in g) a.sessizBitis = Number(g.sessizDk) > 0 ? Date.now() + Math.min(Number(g.sessizDk), 24 * 60) * 60000 : 0;
+      if ('sessizDk' in g) a.sessizBitis = g.sessizDk > 0 ? Date.now() + Math.min(g.sessizDk, 24 * 60) * 60000 : 0;
       ayarYaz(a);
       if (g.dene) windowsBildirimi('Ofis · bildirimler açık', "Bir soru 30 dk'dır cevapsız kalınca böyle bir hatırlatma gelecek.", `http://localhost:${PORT}/`);
       return cevap(yanit, 200, a);
@@ -323,7 +358,7 @@ async function isle(istek, yanit) {
     // "tazele" yalnız panonun kendi sayfasından ve en çok 5 sn'de bir (başka bir site diski yoramasın).
     const tazele = url.searchParams.has('tazele') && (istek.headers['sec-fetch-site'] ?? 'same-origin') === 'same-origin' && Date.now() - zaman > 5000;
     if (!onbellek || Date.now() - zaman > 60_000 || tazele) {
-      try { const v = topla(); v.devir = devirGuvenli(); v.kisi = { ad: String(KISI.ad ?? '') }; onbellek = JSON.stringify(v); zaman = Date.now(); }
+      try { const v = topla(); v.devir = devirGuvenli(); v.kisi = { ad: String(KISI.ad ?? '') }; docentlikEkle(v); onbellek = JSON.stringify(v); zaman = Date.now(); }
       catch (h) { console.error('toplama hatası:', h.stack ?? h); yanit.writeHead(500); return yanit.end('veri toplanamadı'); }
     }
     yanit.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });

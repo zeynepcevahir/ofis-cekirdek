@@ -10,8 +10,11 @@ import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { bellekEsle } from './bellek.mjs';
-import { MAC, TEK_BILGISAYAR, YEREL, yolAnahtari, altinda, atomikYaz, ortakYazabilir, cakismaKopyalari } from './makine.mjs';
+import { MAC, TEK_BILGISAYAR, YEREL, KARSI, MAKINE_ADI, yolAnahtari, altinda, atomikYaz, ortakYazabilir, cakismaKopyalari, karsiOzeti, nabizSaatSupheli, MAKINE, tekYazici, karsiYaziyor, tekKipUyarisi, YAZICI_SECILMEDI, ikiKipBekliyor } from './makine.mjs';
 import { KISI, kisiYolu } from './kisi.mjs';
+import { takvimTopla } from './takvim.mjs';
+import { yoldaOku, yoldaTopla } from './yolda.mjs';
+import { temasTopla } from './gunluk.mjs';
 
 // Sunucu dakikada bir bellek ölçer (bellek.mjs, PowerShell) ve sonucu buraya verir; topla() kendisi ölçmez.
 let bellekSon = null;
@@ -161,6 +164,7 @@ export function kuyrukSatirlari(dosya, boyut, uzunluk) {
 // Kullanıcının kendi yazdığı mesaj mı? (başka oturumdan gelen mesaj origin.kind = "peer", araç sonucu, sistem notu değil)
 export function insanMi(j) {
   if (j.type !== 'user') return false;
+  if (j.isCompactSummary) return false; // bağlam özeti "human" kökenli yazılır ama senin mesajın değildir
   const koken = j.origin?.kind ?? j.turnOrigin;
   if (koken) return koken === 'human';
   if (j.isMeta) return false;
@@ -269,8 +273,29 @@ function bekleyisBul(girdiler, simdi) {
 
 // --- 4. Durum dosyası ----------------------------------------------------
 // Biçim:  "anahtar: değer" satırları, "- [ ] iş" / "- [x] iş" listeleri, gerisi serbest not.
+// Durum dosyası yalnız durum/ altında olabilir (odalar.json OneDrive'dan gelir, güvenilmez sayılır): "..", mutlak yol ya da
+// dışarıyı gösteren sembolik bağ okunmaz. durum/ kökünün kendisi de bağ olamaz: gerçek yolu, gerçek Ofis klasörünün
+// "durum" alt klasörü olmalı. Dosya (ya da ara klasörü) henüz yoksa var olan en yakın üst klasörün gerçek yolu denetlenir.
+// durum/ hiç yoksa yalnız yol denetlenir (okunacak bir şey yok; açan araç gerçek klasör olarak açar).
+const icindeMi = (kok, yol) => { const r = path.relative(kok, yol); return !!r && r !== '..' && !r.startsWith('..' + path.sep) && !path.isAbsolute(r); };
+const ayniYol = (a, b) => process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b;
+export function durumYoluGuvenli(goreliYol) {
+  if (typeof goreliYol !== 'string' || !goreliYol) return false;
+  // Mutlak yol (ve Windows sürücü önekli "C:x") baştan reddedilir: okuyan ve yazan path.join kullanır, denetlenen yol ile
+  // kullanılan yol ayrışmasın.
+  if (path.isAbsolute(goreliYol) || path.win32.isAbsolute(goreliYol) || /^[a-z]:/i.test(goreliYol)) return false;
+  const kok = path.join(KOK, 'durum'), tam = path.resolve(KOK, goreliYol);
+  if (!icindeMi(kok, tam)) return false;
+  let gercekKok;
+  try { gercekKok = fs.realpathSync(kok); } catch (h) { return h.code === 'ENOENT'; }
+  try { if (!ayniYol(gercekKok, path.join(fs.realpathSync(KOK), 'durum'))) return false; } catch { return false; }
+  for (let y = tam; ; y = path.dirname(y)) {
+    try { return icindeMi(gercekKok, fs.realpathSync(y)) || (y !== tam && ayniYol(fs.realpathSync(y), gercekKok)); }
+    catch (h) { if (h.code !== 'ENOENT' || !icindeMi(kok, path.dirname(y)) && path.dirname(y) !== kok) return false; }
+  }
+}
 function durumOku(goreliYol) {
-  if (!goreliYol) return null;
+  if (!goreliYol || !durumYoluGuvenli(goreliYol)) return null;
   const ham = guvenliOku(path.join(KOK, goreliYol));
   if (ham == null) return null;
   const alanlar = {}; const isler = []; const notlar = [];
@@ -278,25 +303,83 @@ function durumOku(goreliYol) {
     const t = satir.trim();
     if (!t || t.startsWith('#') || t.startsWith('<!--') || /^[-*]\s*\[.?\]\s*$/.test(t)) continue;
     const is = t.match(/^[-*]\s+\[( |x|X)\]\s+(.*)$/);
-    if (is) { isler.push({ bitti: is[1] !== ' ', metin: is[2] }); continue; }
+    if (is) { const yol = yoldaOku(is[2]); isler.push({ bitti: is[1] !== ' ', metin: is[2], ...(yol ? { yolda: yol } : kararOku(is[2])) }); continue; }
     // Yalnız bilinen anahtarlar alan sayılır; "Hatice: …" gibi serbest not satırları notlarda kalır.
     // Anahtar Türkçe küçük harfe çevrilip noktalı/noktasız ı-i farkı silinerek karşılaştırılır ("İlerleme", "SIRADAKI" de tanınsın).
     const iki = t.indexOf(':');
     const anahtar = iki > 0 ? t.slice(0, iki).trim().toLocaleLowerCase('tr').replace(/ı/g, 'i') : '';
-    const BILINEN = Object.assign(Object.create(null), { siradaki: 'sıradaki', bekleyen: 'bekleyen', 'son tarih': 'son tarih', ilerleme: 'ilerleme', evre: 'evre', hedef: 'hedef' });
+    const BILINEN = Object.assign(Object.create(null), { siradaki: 'sıradaki', bekleyen: 'bekleyen', 'son tarih': 'son tarih', ilerleme: 'ilerleme', evre: 'evre', hedef: 'hedef',
+      'son temas': 'son temas', 'sonraki görüşme': 'sonraki görüşme', 'sonraki gorusme': 'sonraki görüşme' }); // temas: danışmanlık izi (gunluk.mjs)
     // Odada birden çok ayrı çalışma varsa: "evre · Kısa ad: meyve", "hedef · Kısa ad: …" (akademik ağaçta ayrı dal)
-    const alt = anahtar.match(/^(evre|hedef)\s*·\s*(.{1,40})$/);
-    if (alt) { const d = t.slice(iki + 1).trim(); if (d) alanlar[`${alt[1]} · ${t.slice(0, iki).split('·')[1].trim()}`] = d; continue; }
+    // Danışmanlık izi de öğrenci başına: "son temas · Ad: 2026-11-19", "sonraki görüşme · Ad: 2026-12-05"
+    const alt = anahtar.match(/^(evre|hedef|son temas|sonraki görüşme|sonraki gorusme)\s*·\s*(.{1,40})$/);
+    if (alt) { const d = t.slice(iki + 1).trim(); if (d) alanlar[`${BILINEN[alt[1]] ?? alt[1]} · ${t.slice(0, iki).split('·').slice(1).join('·').trim()}`] = d; continue; }
     if (BILINEN[anahtar]) { const d = t.slice(iki + 1).trim(); if (d) alanlar[BILINEN[anahtar]] = d; continue; }
     notlar.push(t);
   }
   const sonTarih = alanlar['son tarih'] ?? null;
-  return { alanlar, isler, notlar, sonTarih, guncellendi: fs.statSync(path.join(KOK, goreliYol)).mtimeMs };
+  const bekleyenSende = !!alanlar.bekleyen && seniBekliyorMu(alanlar.bekleyen);
+  return { alanlar, isler, notlar, sonTarih, bekleyenSende, guncellendi: fs.statSync(path.join(KOK, goreliYol)).mtimeMs };
+}
+
+// --- Karar kutusu (29.11): Hoca'nın kararını bekleyen işler ---
+// Açık biçim (yönetici yazar):  "- [ ] karar · 10 dk · <soru> · <bekleyen iş>"  (dakika ve bekleyen iş isteğe bağlı).
+// Eski, serbest satırlar için tahmin: Hoca (kullanıcının kendi adıyla da: kisi.json → ad, hitap) / uzman / karar / onay geçen
+// açık iş "seni bekliyor" sayılır.
+// Başka birinin adıyla gelen "X Hoca" (Murat Hoca'ya gönderim) sayılmaz; tahmin panoda ayrı, soluk bölümde durur.
+export function kararOku(metin) {
+  const m = String(metin).match(/^karar\s*·\s*(.*)$/i);
+  if (m) {
+    // Ayraç "·" boşluksuz da yazılabilir ("10 dk·soru"); boş alan yerini korur ("karar ·  · iş": soru boş, iş "iş").
+    const parca = m[1].split(/\s*·\s*/).map(s => s.trim());
+    while (parca.length && !parca.at(-1)) parca.pop();
+    const dkM = parca[0]?.match(/^(\d{1,3})\s*(dk|dakika)\.?$/i);
+    const dk = dkM ? Number(dkM[1]) : null;
+    if (dkM) parca.shift();
+    return { karar: { soru: parca[0] ?? '', engel: parca.slice(1).filter(Boolean).join(' · ') || null, dk } };
+  }
+  return seniBekliyorMu(metin) ? { seniBekler: true } : {};
+}
+// Kullanıcının adı kodda yazılı değildir: kisi.json → ad ("Ayşe") ve hitap ("Ayşe Hoca"; sondaki "Hoca" atılır). Çok sözcüklü
+// adda son sözcük de ad sayılır ("Ayşe Nur Hoca": "Hoca"dan önceki sözcük "Nur"). Ad yoksa yalnız "hoca" kalıbı kalır.
+const regKacis = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const KENDI_ADLAR = (() => {
+  const adlar = new Set();
+  for (const x of [KISI.ad, KISI.hitap]) {
+    const a = String(x ?? '').trim().replace(/\s+hoca$/i, '').trim();
+    if (!a || /^hoca$/i.test(a)) continue;
+    adlar.add(a); adlar.add(a.split(/\s+/).at(-1));
+  }
+  return [...adlar];
+})();
+const KENDI_HOCA = KENDI_ADLAR.length ? new RegExp(`(?<![\\p{L}])(?:${KENDI_ADLAR.map(a => regKacis(a).replace(/\s+/g, '\\s+')).join('|')})\\s+hoca`, 'iu') : null;
+const KENDI_AD = KENDI_ADLAR.length ? new RegExp(`^(?:${KENDI_ADLAR.map(regKacis).join('|')})$`, 'iu') : null;
+export function seniBekliyorMu(metin) {
+  const t = String(metin);
+  if (KENDI_HOCA?.test(t)) return true;
+  // Geçmiş zaman ("onaylandı", "karar verildi") ve "uzmanlık" bekleme sayılmaz.
+  if (/\buzman(?!lı[kğ])|\bkarar(?!\s*ver(ildi|ilmiş|ilmis|di|miş|mis)(?![a-zçğıöşü]))|\bonay(?!lan(dı|mış|di|mis))/i.test(t)) return true;
+  // "Hoca kararı", "hocaya sorulacak", "Hoca gönderecek": önünde başka birinin adı yoksa. Ad: büyük harfle başlayan
+  // sözcük (tamamı büyük, Â/Î/Û ile başlayan da), baştaki ayraç ve tırnak soyulur ("(Murat Hoca'dan").
+  for (const h of t.matchAll(/(\S+)?\s*\(?\bhoca/gi)) {
+    const ad = (h[1] ?? '').replace(/^[("'“‘«]+/, '');
+    if (!ad || !/^[A-ZÇĞİÖŞÜÂÎÛ][\p{L}]+$/u.test(ad) || KENDI_AD?.test(ad)) return true;
+  }
+  return false;
 }
 
 // --- Gelen notlar: panodaki "Yönetici'ye not" kutusu gelen/<oda>.md dosyasına "- [ ] tarih · not" satırı ekler ---
 export function gelenYolu(durumDosyasi) {
   return durumDosyasi ? path.join('gelen', path.basename(durumDosyasi)) : null;
+}
+// gelen/ yazımı sembolik bağı izlemez: gelen/ klasörü Ofis klasörünün gerçek alt klasörü, dosya (varsa) düz dosya olmalı.
+// Uymazsa hata fırlatır (yazan yazmaz; devir.mjs → gelenSatiriEkle, sunucu.mjs → notGeriAl).
+export function gelenYazimDenetle(dosya) {
+  const esit = (a, b) => process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b;
+  if (!esit(fs.realpathSync(path.dirname(dosya)), path.join(fs.realpathSync(KOK), 'gelen')))
+    throw new Error('gelen/ klasörü Ofis klasörü dışını gösteriyor (sembolik bağ); not yazılmadı.');
+  let st = null; try { st = fs.lstatSync(dosya); } catch (h) { if (h.code !== 'ENOENT') throw h; }
+  if (st && !st.isFile()) throw new Error('gelen/ dosyası düz dosya değil (sembolik bağ olabilir); not yazılmadı.');
 }
 function gelenOku(durumDosyasi) {
   const y = gelenYolu(durumDosyasi);
@@ -412,7 +495,7 @@ export function projeAgaciAyristir(ham, varsayilanAd) {
     const t = satir.trim().replace(/^(#{1,3}|[-*])\s+/, '').replace(/^evre\s*·\s*/i, '');
     // Durum dosyası alanları (sıradaki, bekleyen, …) başlık değildir: dosya durum dosyasından kopyalanmış olabilir.
     // Yalnız tiresiz satırlarda: "- Hedef: meyve" adlı bir bölüm olabilir.
-    if (!tireli && /^(s[ıi]radaki|bekleyen|son tarih|ilerleme|hedef|evre)\s*(·[^:]*)?:/i.test(t)) continue;
+    if (!tireli && /^(s[ıi]radaki|bekleyen|son tarih|ilerleme|hedef|evre|son temas|sonraki g[öo]r[üu][şs]me)\s*(·[^:]*)?:/i.test(t)) continue;
     const oge = basliktanOge(t); if (!oge) continue;
     if (!proje) yeni(varsayilanAd);
     proje.ogeler.push({ oge, alt: oge.no ? oge.no.includes('.') : girinti >= 2 });
@@ -536,6 +619,17 @@ export function ornekYaz(veri) {
 // --- Öz denetim: ölçümler beklenmedik biçimde boş ya da eskiyse açıkça söyle ---
 function saglikDenetimi(c, simdi) {
   const u = [];
+  // Tek kip: öbür bilgisayarın nabzı SAAT_PAYI'ndan (5 dk) ileri tarihliyse taze sayılmaz (makine.mjs → nabizTaze).
+  if (TEK_BILGISAYAR) {
+    let k = null; try { k = karsiOzeti(); } catch {}
+    // Yazıcı seçilmemiş ya da rol değişiminde eski yazıcı henüz durmamış: hiçbir yere yazılmıyor olabilir, açıkça söylenir.
+    const y = tekYazici();
+    if (!y) u.push(YAZICI_SECILMEDI);
+    else if (y === MAKINE && karsiYaziyor(k)) u.push(tekKipUyarisi(k));
+    if (nabizSaatSupheli(k)) u.push(`Saat şüpheli: öbür bilgisayarın (${MAKINE_ADI[KARSI]}) nabzı ${Math.round((Date.parse(k.guncellendi) - simdi) / 60000)} dk ileri tarihli. Bu nabız taze sayılmıyor (iki bilgisayar birlikte yazabilir); iki bilgisayarın saatini denetleyin.`);
+  }
+  // İki kipe dönüşte Mac'in son nabzı hâlâ tek kip yazıcısı: Windows bekliyor (makine.mjs → ikiKipBekliyor)
+  try { if (ikiKipBekliyor()) u.push(tekKipUyarisi()); } catch {}
   if (!c.dosya) u.push('Claude oturum kayıtları bulunamadı. Uygulama güncellendiyse kayıtların yeri değişmiş olabilir; Ofis şu an hiçbir oturumu göremiyor.');
   else if (c.acik >= 5 && c.kayit / c.acik < 0.5) u.push(`Açık ${c.acik} oturumun yalnız ${c.kayit} tanesinin konuşma kaydı bulunabildi; "sıra sende" ve zamanlar eksik olabilir (kayıt klasörü değişmiş olabilir).`);
   // Biçimi bozuk oturum kayıtları atlanır; çoksa (≥3 ya da toplamın %20'si) Claude biçimi değiştirmiş olabilir.
@@ -596,6 +690,7 @@ export function topla() {
   // odalar.json yarım eşitlenmiş ya da bozuksa son sağlam eşleme kullanılır (pano ve bildirimler durmasın).
   // Okuma hatası (OneDrive o an tutuyor) ile dosyanın hiç olmaması ayrılır; her oda kaydı biçimce denetlenir.
   let eslem, eslemeHatasi = null;
+  const yolUyarilari = [];
   try {
     let ham;
     try { ham = fs.readFileSync(path.join(KOK, 'odalar.json'), 'utf8'); }
@@ -608,6 +703,8 @@ export function topla() {
       && metinYaDaBos(o.kisaAd) && metinDizisi(o.klasorler) && metinDizisi(o.oturumlar)))
       throw new Error('biçimi bozuk oda kaydı');
     for (const o of eslem.odalar) { o.klasorler ??= []; o.oturumlar ??= []; }
+    // Durum dosyası durum/ dışını gösteriyorsa bu kayıt (durum ve ağaç) atlanır, oda yine görünür; sağlık şeridi uyarır.
+    for (const o of eslem.odalar) if (o.durumDosyasi && !durumYoluGuvenli(o.durumDosyasi)) { yolUyarilari.push(o.ad); o.durumDosyasi = null; }
     eslem.katlar ??= {};
     sonSaglamEsleme = eslem;
   } catch (h) { eslemeHatasi = h.message; eslem = sonSaglamEsleme ?? { katlar: {}, odalar: [] }; }
@@ -776,9 +873,15 @@ export function topla() {
     esleme: eslem.guncellendi,
     esik: ESIK,
     kota: kotaOku(),
-    saglik: (() => { const d = saglikDenetimi(sayac, simdi); if (eslemeHatasi) d.uyarilar.unshift(`odalar.json okunamadı (${eslemeHatasi}); ${sonSaglamEsleme ? 'son sağlam eşleme kullanılıyor' : 'odalar boş görünüyor'}.`); return d; })(),
+    saglik: (() => { const d = saglikDenetimi(sayac, simdi); // Durum dosyası bulunamayan oda (30.11: grup adı değişmiş, dosya eski adla kalmıştı; teslimi panoya hiç düşmedi)
+      const kayip = tumOdalar.filter(o => !o.gizli && o.durumDosyasi && o.durum == null && !fs.existsSync(path.join(KOK, o.durumDosyasi))).map(o => o.ad);
+      if (kayip.length) d.uyarilar.push(`Durum dosyası bulunamadı (oda adı değişmiş olabilir; odalar.json → durumDosyasi ya da dosya adını eşitle): ${kayip.slice(0, 5).join(', ')}${kayip.length > 5 ? ` ve ${kayip.length - 5} oda daha` : ''}.`);
+      if (yolUyarilari.length) d.uyarilar.push(`Durum dosyası yolu durum/ klasörü dışını gösteriyor, okunmadı: ${yolUyarilari.slice(0, 5).join(', ')}${yolUyarilari.length > 5 ? ` ve ${yolUyarilari.length - 5} oda daha` : ''} (odalar.json → durumDosyasi).`); if (eslemeHatasi) d.uyarilar.unshift(`odalar.json okunamadı (${eslemeHatasi}); ${sonSaglamEsleme ? 'son sağlam eşleme kullanılıyor' : 'odalar boş görünüyor'}.`); return d; })(),
     bellek: bellekSon ? { olculdu: bellekSon.olculdu, ozel: bellekSon.ozel, claudeMB: bellekSon.claudeMB, toplamMB: bellekSon.toplamMB, bosMB: bellekSon.bosMB, surecSayisi: bellekSon.oturumSurecleri.length } : null,
     odalar: tumOdalar,
+    takvim: takvimTopla(tumOdalar, path.join(KOK, 'takvim.md'), simdi),
+    yolda: yoldaTopla(tumOdalar, simdi),
+    temas: temasTopla(tumOdalar, simdi),
   };
 }
 

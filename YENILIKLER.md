@@ -2,6 +2,25 @@
 
 Her sürümde ne değişti, kendi Ofis'inize uygularken nelere dikkat etmeniz gerekir? En yeni sürüm en üstte.
 
+## 0.3.2 · 2026-11-29 · Codex denetimi, 2. tur
+
+- **Tek kipte yazıcı seçimi zorunlu:** `"bilgisayarlar": "tek"` ise `kisi.json` → `tekYazici` (`"windows"` ya da `"mac"`) yazılmalı. Seçilmemişse hiçbir bilgisayar ortak dosyalara yazmaz; notlar devir notu olarak bekler, sağlık şeridi uyarır. Nabızla rol seçimi ve açılış beklemesi kalktı: iki bilgisayar birbirini göremese de ikisi birden yazmaz.
+- **Rol değişimi (bırakma onayı):** Çalışan Ofis `kisi.json` ayarlarını (`bilgisayarlar`, `tekYazici`, `tekDevral`, `paylasimMetni`) her turda yeniden okur. Yeni yazıcı, eskisinin nabzında bu seçimi okuyup durduğunu (`askida` ve `yazici` = yeni yazıcı) görmeden yazmaz; nabız ne kadar eski olursa olsun kendiliğinden devralınmaz. Eski yazıcı bozuksa `tekDevral` (saat dilimli ISO zaman) ile elle devralınır. Eski yazıcı nabzına son teslim kaydının zamanını yazar; yeni yazıcı o kaydı görmeden teslime başlamaz. İki kipe dönüşte Windows da Mac'in tek kip yazıcı nabzını bekler.
+- **Kip değişimi:** Bir kipte bırakılıp teslim edilmemiş devir notları (iki → tek ve tek → iki) öbür kipte de teslim edilir; öbür bilgisayarın teslim ettikleri yinelenmez, onun "aktarıldı" kayıtları izlemeye devralınır. Birleşik satırın erken notları da satırdaki etiketten tanınır. Aynı istek kimliğiyle yeniden gönderilen pano notu, arada rol değişse de bir kez yazılır.
+- **Gizlilik:** Telefon özetinde `ilerleme` ve çalışma adları da `paylasimMetni` ayarına uyar. Bu ayar daraltılınca eski yönetici özetleri kaldırılır (kip işareti olmayan eski özet "tam" sayılır). `telefon/veri.json` yalnız ortak dosyaları yazabilen bilgisayarda yazılır (iki kipte Windows).
+- **Yol güvenliği:** `durum/` kökünün kendisi sembolik bağ olamaz; mutlak durum yolu reddedilir. `araclar/durum-sablonlari.mjs` yalnız ortak dosyaları yazabilen bilgisayarda ve yalnız `durum/` içine yazar.
+- **Not geri alma:** Değiştirmeden hemen önce dosya içeriği yeniden karşılaştırılır; araya bir düzenleme girdiyse geri alınmaz, pano "değişti" der.
+
+**Kendi Ofis'inize uygularken:** Tek kip kullanıyorsanız `kisi.json` dosyasına `tekYazici` ekleyin; yoksa güncellemeden sonra pano ortak dosyalara yazmaz.
+
+**Bilinen sınırlar:** Tek bilgisayar kipinde iki bilgisayar arasında yazıcı devri bazı uç durumlarda elle müdahale gerektirebilir. Bu durumlar disk hatası, eşitleme gecikmesi ve okunamayan ya da bozuk nabızdır.
+- Bırakma ya da teslim kaydı diske yazılamazsa bir not yeniden teslim edilebilir.
+- Nabız okunamıyorsa, tarihi bozuksa ya da kaybolduysa bekleme sürebilir; `tekDevral` her durumda çözmez.
+- Doğrudan notlarda ve not geri almada küçük yarış pencereleri kalıyor.
+- İki kipe dönünce, askıdayken kuyruğa bırakılmış notlar panoda görünmeyebilir.
+
+Rol değişimini kalıcı kayda ve tek bir devralma kararına bağlayacak protokol tasarımı sonraki sürümde ele alınacak. İki bilgisayar kipinin (`"iki"`) günlük kullanımı bu sınırlardan etkilenmez.
+
 ## 0.3.1 · 2026-11-29 · Codex denetimi düzeltmeleri
 
 - **CI'da gizlilik taraması:** Her push'ta ve PR'da dosyalar, commit'lerin eklediği satırlar, iletiler ve yazar/commit'leyen bilgisi genel kalıplarla taranır (`cekirdege-aktar.mjs --ci`). Yazar e-postası GitHub noreply olmalı. Birleştirme commit'leri, ikili dosyalar ve sonradan silinen dosyaların adları da geçmişte taranır. PR'larda tarayıcı taban commit'ten alınır. Kişisel yasak liste CI'da yoktur; o iş yerel kancada kalır.
